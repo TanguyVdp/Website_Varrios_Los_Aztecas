@@ -459,6 +459,10 @@
       await rpc('fn_boss_set_access', { p_user_id: userId, p_key: key, p_on: !!on, p_boss_pin_hash: needBoss() });
       await after(['users']);
     },
+    async bossSetName(userId, name) {
+      await rpc('fn_boss_set_name', { p_user_id: userId, p_name: String(name || '').trim(), p_boss_pin_hash: needBoss() });
+      await after(['users']);
+    },
     async bossSetRank(userId, rank) {
       if (rank && !App.RANKS.some(r => r.id === rank)) throw E('ONGELDIGE_RANG');
       await rpc('fn_boss_set_rank', { p_user_id: userId, p_rank: rank || null, p_boss_pin_hash: needBoss() });

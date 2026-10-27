@@ -821,6 +821,16 @@
       }
       commit();
     },
+    // naam wijzigen (zoals fn_boss_set_name): uniek, niet voor het gangpot-profiel
+    async bossSetName(userId, name) {
+      await latency();
+      const u = userById(userId);
+      name = String(name || '').trim().slice(0, 24);
+      if (L.isGangpot(u)) throw E('GANGPOT_PROFIEL');
+      if (!name || name.toLowerCase() === App.RULES.GANGPOT_NAME) throw E('ONGELDIGE_NAAM');
+      if (state.users.some(x => x.id !== u.id && x.name.toLowerCase() === name.toLowerCase())) throw E('NAAM_BESTAAT_AL');
+      u.name = name; commit();
+    },
     async bossSetRank(userId, rank) {
       await latency();
       const u = userById(userId);
