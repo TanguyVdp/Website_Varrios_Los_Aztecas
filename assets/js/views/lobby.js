@@ -13,6 +13,16 @@
       { v: U.num(state.tickets.filter(t => t.status === 'wachtrij').length), l: 'in de wachtrij' },
       { v: U.num(state.tickets.filter(t => t.status === 'bezig').length), l: 'in behandeling' }
     ],
+    // privé: gewone leden zien enkel hun eigen tickets, medewerkers de wachtrij
+    refund: ({ state, me }) => {
+      const RF = App.REFUND, list = state.refunds || [];
+      if (me && RF.isStaff(me)) return [
+        { v: U.num(list.filter(t => t.status === 'wachtrij').length), l: 'in de wachtrij' },
+        { v: U.num(list.filter(t => t.status === 'bezig').length), l: 'in behandeling' }
+      ];
+      const mine = me ? list.filter(t => t.user_id === me.id) : [];
+      return [{ v: U.num(mine.filter(t => RF.OPEN(t.status)).length), l: 'jouw open tickets' }];
+    },
     opslag: ({ state }) => {
       const n = App.missionsToday(state).filter(x => x.done).length;
       return [
@@ -93,6 +103,24 @@
         ${n ? `<i class="me-badge">+${n}</i>` : ''}
         <span class="me-ic">${I('message', 13)}</span>
         <span>Ticket #${String(own.nr).padStart(3, '0')}<span class="me-dim"> · ${n ? `${n === 1 ? 'nieuw bericht' : n + ' nieuwe berichten'}` : own.status === 'wachtrij' ? `plaats ${pos} in de wachtrij` : `in behandeling bij <span class="tcap">${U.esc(own.medewerker_naam)}</span>`}</span></span>
+      </a>`);
+    }
+    if (App.moduleById('refund')) {
+      const RF = App.REFUND, list = state.refunds || [];
+      list.filter(t => t.user_id === me.id && RF.OPEN(t.status)).forEach(t => {
+        const n = RF.unread(t, me.id);
+        chips.push(`
+      <a class="me-chip ${n ? 'has-new' : ''}" href="#/refund/${t.id}" style="--accent:var(--danger)">
+        ${n ? `<i class="me-badge">+${n}</i>` : ''}
+        <span class="me-ic">${I('crosshair', 13)}</span>
+        <span>Refund ${RF.nr(t)}<span class="me-dim"> · ${n ? `${n === 1 ? 'nieuw bericht' : n + ' nieuwe berichten'}` : t.status === 'wachtrij' ? `plaats ${RF.position(list, t)} in de wachtrij` : `in behandeling bij <span class="tcap">${U.esc(t.medewerker_naam)}</span>`}</span></span>
+      </a>`);
+      });
+      const n = list.filter(t => RF.OPEN(t.status) && t.medewerker_id === me.id).reduce((s, t) => s + RF.unread(t, me.id), 0);
+      if (n) chips.push(`
+      <a class="me-chip has-new" href="#/refund" style="--accent:var(--danger)">
+        <i class="me-badge">+${n}</i><span class="me-ic">${I('crosshair', 13)}</span>
+        <span>Refund<span class="me-dim"> · ${n === 1 ? 'nieuw bericht' : n + ' nieuwe berichten'} in tickets die jij behandelt</span></span>
       </a>`);
     }
     if (me.amfi_staff) {

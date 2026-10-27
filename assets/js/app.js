@@ -40,6 +40,14 @@
     const q = me.amfi_staff ? state.tickets.filter(t => t.status === 'wachtrij').length : 0;
     return q ? `<span class="sb-count hot mono" title="tickets in de wachtrij">${q}</span>` : '';
   }
+  // refund-link: zelfde idee; de wachtrij-teller enkel voor medewerkers (gewone leden zien niets van andermans tickets)
+  function refundBadge(state, me) {
+    const RF = App.REFUND, list = state.refunds || [];
+    const unread = RF.unreadFor(list, me.id);
+    if (unread) return `<span class="sb-count new mono" title="nieuwe berichten in je refund-tickets">+${unread}</span>`;
+    const q = RF.isStaff(me) ? list.filter(t => t.status === 'wachtrij').length : 0;
+    return q ? `<span class="sb-count hot rf mono" title="refund-tickets in de wachtrij">${q}</span>` : '';
+  }
 
   function sidebar(ctx, page) {
     const { me, mine, state } = ctx;
@@ -49,7 +57,7 @@
       <div class="sb-group">
         <div class="sb-label"><i class="sb-dot" style="--accent:var(--${m.tone})"></i>${m.name}${m.soon ? '<span class="soon">binnenkort</span>' : m.onderhoud ? '<span class="soon">onderhoud</span>' : ''}${m.access && !App.hasAccess(me, m.access) ? `<span class="sb-lock" title="Geen toegang">${I('lock', 11)}</span>` : ''}</div>
         ${m.routes.map(r => link(r.path, r.label, r.icon, m.tone, r.path === 'klanten' ? `<span class="sb-count mono">${state.customers.length}</span>`
-          : r.path === 'amfi' ? amfiBadge(state, me) : '')).join('')}
+          : r.path === 'amfi' ? amfiBadge(state, me) : r.path === 'refund' ? refundBadge(state, me) : '')).join('')}
       </div>`).join('');
     return `
       <a class="sb-brand" href="#/lobby"><img src="assets/img/logo.png" alt="Varrios Los Aztecas" class="brand-logo"><div><b>Varrios</b><span>Los Aztecas · gangportaal</span></div></a>

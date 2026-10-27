@@ -72,8 +72,13 @@ App.MODULES = [
   { id: 'afwezigheid', name: 'Afwezigheid', icon: 'userx', tone: 'rose',
     tagline: 'Wie is er wanneer niet',
     desc: 'Meld van wanneer tot wanneer je er niet bent, met een reden — zo weet de familia op wie ze kan rekenen.',
-    routes: [{ path: 'afwezig', label: 'Overzicht', icon: 'userx' }] }
-];
+    routes: [{ path: 'afwezig', label: 'Overzicht', icon: 'userx' }] },
+  // demo: true = enkel zichtbaar in de demo-modus (?demo), tot de tabellen in de echte database bestaan
+  { id: 'refund', name: 'Wapen refund', icon: 'crosshair', tone: 'danger', demo: true,
+    tagline: 'Wapen kwijt? Open een ticket',
+    desc: 'Vraag een refund aan met een clip als bewijs. Enkel jij en de refund-medewerkers zien je ticket.',
+    routes: [{ path: 'refund', label: 'Tickets', icon: 'message' }] }
+].filter(m => !m.demo || App.CONFIG.mode === 'demo');
 
 // Afwezigheid: redenen (tone = kleur in lijst en planning). 'andere' vraagt verplicht een toelichting.
 App.ABSENCE = {
@@ -116,8 +121,9 @@ App.ACCESS = [
   { key: 'wiet',       label: 'Wiet loods',   icon: 'leaf',   tone: 'lime' },
   { key: 'opslag',     label: 'Opslag loods', icon: 'box',    tone: 'warn' },
   { key: 'gangpot',    label: 'Gangpot',      icon: 'vault',  tone: 'gold', hint: 'aanpassen' },
+  { key: 'refund',     label: 'Wapen refund', icon: 'crosshair', tone: 'danger', hint: 'medewerker', demo: true },
   { key: 'boss',       label: 'Boss menu',    icon: 'shield', tone: 'violet' }
-];
+].filter(a => !a.demo || App.CONFIG.mode === 'demo');
 App.ACCESS_DEFAULT = { wiet: true, opslag: false, amfi: false, gangpot: false, boss: false };   // voor nieuwe profielen
 
 // Rangen van Varrios Los Aztecas (volgorde = hoog → laag). lead = leiding (goud gevuld weergegeven).
@@ -240,5 +246,9 @@ App.ERR = {
   TICKET_GESLOTEN: 'Dit ticket is gesloten.',
   TICKET_NIET_GEVONDEN: 'Ticket niet gevonden.',
   LEEG_BERICHT: 'Typ eerst een bericht.',
-  ONGELDIGE_PRIJZEN: 'Controleer de prijzen: overal een getal van 0 of meer, en elk product een naam.'
+  ONGELDIGE_PRIJZEN: 'Controleer de prijzen: overal een getal van 0 of meer, en elk product een naam.',
+  REFUND_VELD_LEEG: 'Vul alle velden in.',
+  REFUND_CLIP: 'Plak een link naar je clip (bv. Medal, YouTube of Streamable).',
+  REFUND_WANNEER: 'Kies wanneer het gebeurde (niet in de toekomst).',
+  GEEN_REFUND_MEDEWERKER: 'Enkel refund-medewerkers kunnen dit.'
 };
