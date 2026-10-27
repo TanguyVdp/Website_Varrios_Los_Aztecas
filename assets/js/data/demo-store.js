@@ -171,7 +171,7 @@
   const rmsg = (from, u, text, ts) => ({ id: U.uid(), from, user_id: u ? u.id : null, user_name: u ? u.name : RF.BOT, text, ts });
   function newRefund(st, u, f, ts) {
     const t = { id: U.uid(), nr: ++st.refundSeq, user_id: u.id, user_name: u.name, clip: f.clip, items: f.items, reden: f.reden,
-      tegenpartij: f.tegenpartij, wanneer: f.wanneer, status: 'wachtrij', medewerker_id: null, medewerker_naam: null,
+      wanneer: f.wanneer, status: 'wachtrij', medewerker_id: null, medewerker_naam: null,
       created_at: ts, updated_at: ts, read: {}, messages: [] };
     st.refunds.push(t);
     t.messages.push(rmsg('bot', null, RF.intro(t, RF.position(st.refunds, t)), ts));
@@ -185,14 +185,14 @@
     const ago = m => iso(Date.now() - m * 60000);
     const when = m => { const d = new Date(Date.now() - m * 60000); return `${U.dkey(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
     const mk = (n, m, f) => by(n) ? newRefund(st, by(n), { ...f, wanneer: when(m + 30) }, ago(m)) : null;
-    const t1 = mk('dario', 60 * 30, { clip: 'https://medal.tv/clips/voorbeeld-1', items: '1× Pistol MK2 + 2 dozen munitie', reden: 'Server crashte midden in een shootout, na het herverbinden was mijn wapen weg.', tegenpartij: '214' });
+    const t1 = mk('dario', 60 * 30, { clip: 'https://medal.tv/clips/voorbeeld-1', items: '1× Pistol MK2 + 2 dozen munitie', reden: 'Server crashte midden in een shootout, na het herverbinden was mijn wapen weg.' });
     if (t1) { Object.assign(t1, { status: 'goedgekeurd', medewerker_id: by('siebe').id, medewerker_naam: 'siebe', updated_at: ago(60 * 26) });
       t1.messages.push(rmsg('bot', null, 'siebe helpt je nu verder.', ago(60 * 29)), rmsg('staff', by('siebe'), 'Clip bekeken, de crash is duidelijk te zien. Ik zet het in orde.', ago(60 * 28)),
         rmsg('bot', null, 'Refund goedgekeurd door siebe.', ago(60 * 26))); }
-    const t2 = mk('kenzo', 45, { clip: 'https://youtu.be/voorbeeld-2', items: '1× Micro SMG', reden: 'Werd gerobt door iemand die zich niet aan de regels hield (geen initiatie).', tegenpartij: '87' });
+    const t2 = mk('kenzo', 45, { clip: 'https://youtu.be/voorbeeld-2', items: '1× Micro SMG', reden: 'Werd gerobt door iemand die zich niet aan de regels hield (geen initiatie).' });
     if (t2) { Object.assign(t2, { status: 'bezig', medewerker_id: by('siebe').id, medewerker_naam: 'siebe', updated_at: ago(15) });
       t2.messages.push(rmsg('bot', null, 'siebe helpt je nu verder.', ago(30)), rmsg('staff', by('siebe'), 'Heb je ook een stuk van daarvoor? In je clip zie ik het begin niet.', ago(15))); }
-    mk('yusuf', 10, { clip: 'https://streamable.com/voorbeeld-3', items: '1× Pump shotgun', reden: 'Wapen verdween uit mijn inventaris na een bug met de kofferbak.', tegenpartij: '—' });
+    mk('yusuf', 10, { clip: 'https://streamable.com/voorbeeld-3', items: '1× Pump shotgun', reden: 'Wapen verdween uit mijn inventaris na een bug met de kofferbak.' });
   }
 
   // ---------- wekelijkse gangpot-bijdrage (demo) ----------
@@ -686,12 +686,12 @@
 
     // ---- wapen refund: tickets (later: tabellen refund_tickets + refund_messages, RLS: enkel eigenaar of medewerker) ----
     // actor = { userId, name } — medewerker = vinkje "Wapen refund (medewerker)" of Boss menu
-    async createRefundTicket(userId, { clip, items, reden, tegenpartij, wanneer }) {
+    async createRefundTicket(userId, { clip, items, reden, wanneer }) {
       await latency();
       const u = userById(userId);
       const f = { clip: String(clip || '').trim(), items: String(items || '').trim(), reden: String(reden || '').trim(),
-        tegenpartij: String(tegenpartij || '').trim(), wanneer: String(wanneer || '').trim() };
-      if (['clip', 'items', 'reden', 'wanneer'].some(k => !f[k])) throw E('REFUND_VELD_LEEG');   // tegenpartij is optioneel
+        wanneer: String(wanneer || '').trim() };
+      if (Object.values(f).some(v => !v)) throw E('REFUND_VELD_LEEG');
       Object.keys(RF.MAX).forEach(k => { f[k] = f[k].slice(0, RF.MAX[k]); });
       if (!RF.isUrl(f.clip)) throw E('REFUND_CLIP');
       const w = new Date(f.wanneer);

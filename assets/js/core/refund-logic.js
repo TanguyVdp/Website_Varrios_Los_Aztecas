@@ -1,6 +1,6 @@
 /* ============================================================
  * Wapen refund — pure logica (geen DOM, geen opslag).
- * Een lid vult het formulier in (clip, items, reden, ID tegenpartij, wanneer) → ticket.
+ * Een lid vult het formulier in (clip, items, reden, wanneer) → ticket.
  * Enkel het lid zelf en de refund-medewerkers (vinkje in de Ledenlijst) + de Boss zien een ticket.
  * Werkt zoals de amfi-tickets: wachtrij → een medewerker neemt op → chatten → goedgekeurd / afgekeurd.
  * ============================================================ */
@@ -8,7 +8,7 @@
   const A = {};
 
   A.BOT = 'Varrios bot';
-  A.MAX = { clip: 300, items: 300, reden: 1000, tegenpartij: 40 };
+  A.MAX = { clip: 300, items: 300, reden: 1000 };
   A.STATUS = {
     wachtrij:    { label: 'In wachtrij',     tone: 'sky',    icon: 'clock' },
     bezig:       { label: 'In behandeling',  tone: 'warn',   icon: 'message' },
@@ -46,7 +46,6 @@
     `Hey ${t.user_name}! Refund-ticket ${A.nr(t)} staat in de wachtrij — je bent nummer ${pos}.`,
     '',
     `Wat: ${t.items}`,
-    ...(t.tegenpartij ? [`Tegenpartij: ID ${t.tegenpartij}`] : []),
     `Wanneer: ${A.wanneer(t.wanneer)}`,
     '',
     'Een refund-medewerker bekijkt je clip en neemt zo snel mogelijk contact met je op in dit ticket.',
