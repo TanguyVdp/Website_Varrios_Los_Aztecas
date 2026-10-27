@@ -46,7 +46,7 @@
     `Hey ${t.user_name}! Refund-ticket ${A.nr(t)} staat in de wachtrij — je bent nummer ${pos}.`,
     '',
     `Wat: ${t.items}`,
-    `Tegenpartij: ID ${t.tegenpartij}`,
+    ...(t.tegenpartij ? [`Tegenpartij: ID ${t.tegenpartij}`] : []),
     `Wanneer: ${A.wanneer(t.wanneer)}`,
     '',
     'Een refund-medewerker bekijkt je clip en neemt zo snel mogelijk contact met je op in dit ticket.',

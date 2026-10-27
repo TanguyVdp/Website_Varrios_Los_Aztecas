@@ -251,7 +251,7 @@ App.ERR = {
   TICKET_NIET_GEVONDEN: 'Ticket niet gevonden.',
   LEEG_BERICHT: 'Typ eerst een bericht.',
   ONGELDIGE_PRIJZEN: 'Controleer de prijzen: overal een getal van 0 of meer, en elk product een naam.',
-  REFUND_VELD_LEEG: 'Vul alle velden in.',
+  REFUND_VELD_LEEG: 'Vul alle verplichte velden in (met een *).',
   REFUND_CLIP: 'Plak een link naar je clip (bv. Medal, YouTube of Streamable).',
   REFUND_WANNEER: 'Kies wanneer het gebeurde (niet in de toekomst).',
   GEEN_REFUND_MEDEWERKER: 'Enkel refund-medewerkers kunnen dit.'

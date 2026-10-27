@@ -691,7 +691,7 @@
       const u = userById(userId);
       const f = { clip: String(clip || '').trim(), items: String(items || '').trim(), reden: String(reden || '').trim(),
         tegenpartij: String(tegenpartij || '').trim(), wanneer: String(wanneer || '').trim() };
-      if (Object.values(f).some(v => !v)) throw E('REFUND_VELD_LEEG');
+      if (['clip', 'items', 'reden', 'wanneer'].some(k => !f[k])) throw E('REFUND_VELD_LEEG');   // tegenpartij is optioneel
       Object.keys(RF.MAX).forEach(k => { f[k] = f[k].slice(0, RF.MAX[k]); });
       if (!RF.isUrl(f.clip)) throw E('REFUND_CLIP');
       const w = new Date(f.wanneer);

@@ -26,7 +26,7 @@
           <div class="tk-meta">
             ${staffView ? `<span>${I('crosshair', 12)} ${U.esc(t.items)}</span>` : ''}
             <span>${I('calendar', 12)} ${RF.wanneer(t.wanneer)}</span>
-            <span>${I('user', 12)} tegenpartij ID ${U.esc(t.tegenpartij)}</span>
+            ${t.tegenpartij ? `<span>${I('user', 12)} tegenpartij ID ${U.esc(t.tegenpartij)}</span>` : ''}
             ${t.status === 'wachtrij' ? `<span class="sky">plaats ${pos} in de wachtrij</span>` : ''}
             ${t.medewerker_naam ? `<span>${I('shield', 12)} <span class="tcap">${U.esc(t.medewerker_naam)}</span></span>` : ''}
           </div>
@@ -87,15 +87,15 @@
   function newTicketModal(ctx) {
     const pad = n => String(n).padStart(2, '0');
     const d = new Date(), nowLocal = `${U.dkey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    const field = (label, input) => `<label class="field"><span>${label} <em class="req">*</em></span>${input}</label>`;
+    const field = (label, input, opt) => `<label class="field"><span>${label} ${opt ? '<em>(optioneel)</em>' : '<em class="req">*</em>'}</span>${input}</label>`;
     C.modal.open(`
-      <div class="af-head"><span class="af-ic" style="--accent:var(--danger)">${I('crosshair', 18)}</span><div><h3>Vul dit in om je ticket door te zetten</h3><p class="muted small">Wapen refund · alle velden zijn verplicht</p></div></div>
+      <div class="af-head"><span class="af-ic" style="--accent:var(--danger)">${I('crosshair', 18)}</span><div><h3>Vul dit in om je ticket door te zetten</h3><p class="muted small">Wapen refund · velden met * zijn verplicht</p></div></div>
       <div class="rf-note">${I('alert', 15)}<span>Enkel jij en de refund-medewerkers kunnen dit ticket zien. Deel geen wachtwoorden of andere gevoelige informatie.</span></div>
       <form class="stack" id="rf-form" autocomplete="off">
-        ${field('Kan jij een clip van 2 minuten sturen?', `<input class="input" id="rf-clip" type="url" maxlength="${RF.MAX.clip}" placeholder="Met geluid vanuit eigen POV — plak hier de link" required>`)}
+        ${field('Heb je een clip van wat er gebeurd is, met werkend geluid?', `<input class="input" id="rf-clip" type="url" maxlength="${RF.MAX.clip}" placeholder="Plak hier de link naar je clip" required>`)}
         ${field('Wat wil je refunden?', `<input class="input" id="rf-items" maxlength="${RF.MAX.items}" placeholder="Vul de items hierin" required>`)}
         ${field('Wat is de reden dat je het wilt refunden?', `<textarea class="input" id="rf-reden" rows="3" maxlength="${RF.MAX.reden}" placeholder="Stuur hier de uitleg van de situatie" required></textarea>`)}
-        ${field('Wat is de ID van de tegenpartij?', `<input class="input mono" id="rf-tegen" maxlength="${RF.MAX.tegenpartij}" placeholder="Vul het ID hierin" required>`)}
+        ${field('Wat is de ID van de tegenpartij?', `<input class="input mono" id="rf-tegen" maxlength="${RF.MAX.tegenpartij}" placeholder="Als je het weet">`, true)}
         ${field('Wanneer vond het scenario plaats?', `<input class="input" id="rf-wanneer" type="datetime-local" max="${nowLocal}" required>`)}
         <div class="err" id="rf-err"></div>
         <div class="row-2">
@@ -166,7 +166,7 @@
               <li><span>Van</span><b class="tcap">${U.esc(t.user_name)}</b></li>
               <li><span>Clip</span><b>${clipLink(t.clip)}</b></li>
               <li><span>Refunden</span><b>${U.esc(t.items)}</b></li>
-              <li><span>ID tegenpartij</span><b class="mono">${U.esc(t.tegenpartij)}</b></li>
+              <li><span>ID tegenpartij</span><b class="mono">${t.tegenpartij ? U.esc(t.tegenpartij) : '—'}</b></li>
               <li><span>Wanneer</span><b>${RF.wanneer(t.wanneer)}</b></li>
               <li><span>Status</span><b>${t.status === 'wachtrij' ? `plaats ${pos} in de wachtrij` : RF.STATUS[t.status].label}</b></li>
               <li><span>Medewerker</span><b class="tcap">${t.medewerker_naam ? U.esc(t.medewerker_naam) : '—'}</b></li>
