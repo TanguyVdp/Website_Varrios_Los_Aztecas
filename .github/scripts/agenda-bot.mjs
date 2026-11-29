@@ -912,27 +912,46 @@ async function sollicitaties() {
 // Het bericht van de vorige dag wordt verwijderd (sinds 26/11/2026; de base blijft gewoon bewaard). Knoppen → Edge Function (fn_loods_missie / fn_loods_reset).
 // Vereist supabase/update-v2-discord-loods.sql. loodsMessage() staat ook in de Edge Function — hou ze gelijk.
 const LOODS_MISSIES = [
-  { id: 'handelaar',  label: 'Loods handelaar',  kort: 'Handelaar',  base: 600, emoji: '🤝' },
-  { id: 'skylift',    label: 'Loods skylift',    kort: 'Skylift',    base: 400, emoji: '🚁' },
-  { id: 'terrorbite', label: 'Loods terrorbite', kort: 'Terrorbite', base: 0,   emoji: '✈️' },
+  { id: 'handelaar',  label: 'Loods handelaar',  kort: 'Handelaar',  base: 600, geld: 30000, emoji: '🤝' },
+  { id: 'skylift',    label: 'Loods skylift',    kort: 'Skylift',    base: 400, geld: 20000, emoji: '🚁' },
+  { id: 'terrorbite', label: 'Loods terrorbite', kort: 'Terrorbite', base: 0,   geld: 25000, emoji: '✈️' },
 ];
 const WEEKDAG = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
 const nlNum = n => Number(n || 0).toLocaleString('nl-BE');
+const euro = n => `€ ${nlNum(n)}`;
 const uurBE = iso => new Date(iso).toLocaleTimeString('nl-BE', { timeZone: 'Europe/Brussels', hour: '2-digit', minute: '2-digit' });
-function loodsMessage(datum, missies, base, open = true) {
+// wie nog geld krijgt: open (niet betaalde) missies van alle dagen, per persoon; wie niets open heeft staat er niet bij
+function loodsTeBetalen(rows) {
+  const per = new Map();
+  for (const r of [...(rows || [])].sort((a, b) => String(a.at).localeCompare(String(b.at)))) {
+    if (!r.geld || r.betaald_at) continue;
+    const key = r.discord_id || r.door || '?';
+    const p = per.get(key) || { key, discord_id: r.discord_id, door: r.door, geld: 0, aantal: {} };
+    p.geld += r.geld;
+    p.aantal[r.type] = (p.aantal[r.type] || 0) + 1;
+    if (r.door) p.door = r.door;   // laatst gekende naam
+    per.set(key, p);
+  }
+  return [...per.values()].sort((a, b) => b.geld - a.geld || String(a.door).localeCompare(String(b.door)));
+}
+function loodsMessage(datum, missies, base, open = true, geld = []) {
   const dag = WEEKDAG[new Date(`${datum}T12:00:00Z`).getUTCDay()];
   const gedaan = id => missies.find(x => x.type === id);
   const klaar = LOODS_MISSIES.filter(m => gedaan(m.id)).length;
   const regels = LOODS_MISSIES.map((m, n) => {
     const x = gedaan(m.id);
     const status = x ? `✅ gedaan door ${x.discord_id ? `<@${x.discord_id}>` : `**${x.door || '?'}**`} · ${uurBE(x.at)}` : '❌ nog niet gedaan';
-    return `${["1️⃣", "2️⃣", "3️⃣"][n] || `${n + 1}.`} **${m.emoji} ${m.label}**${m.base ? ` · +${nlNum(m.base)} base` : ''}\n${status}`;
+    return `${["1️⃣", "2️⃣", "3️⃣"][n] || `${n + 1}.`} **${m.emoji} ${m.label}**${m.base ? ` · +${nlNum(m.base)} base` : ''} · 💰 ${euro(m.geld)}\n${status}`;
   });
+  const tb = loodsTeBetalen(geld);
+  const geldTekst = tb.length
+    ? `💰 **Nog uit te betalen**\n${tb.map(p => `${p.discord_id ? `<@${p.discord_id}>` : `**${p.door || '?'}**`} — **${euro(p.geld)}** · ${LOODS_MISSIES.filter(m => p.aantal[m.id]).map(m => `${m.emoji} ${p.aantal[m.id]}×`).join(' ')}`).join('\n')}\n**Totaal: ${euro(tb.reduce((s, p) => s + p.geld, 0))}**`
+    : '💰 **Nog uit te betalen:** niemand';
   return {
     content: '',
     embeds: [{
       title: `📦 Loods missies — ${dag} ${datum.slice(8, 10)}/${datum.slice(5, 7)}`,
-      description: `${regels.join('\n\n')}\n\n🧪 **Momenteel in loods: ${nlNum(base)} base**`,
+      description: `${regels.join('\n\n')}\n\n🧪 **Momenteel in loods: ${nlNum(base)} base**\n\n${geldTekst}`,
       color: !open ? 0x6b7280 : klaar === LOODS_MISSIES.length ? 0x22c55e : 0xf59e0b,
       footer: { text: open ? `${klaar}/${LOODS_MISSIES.length} gedaan · elke missie 1× per dag · om 00u komt een nieuw bericht` : `Dag afgesloten · ${klaar}/${LOODS_MISSIES.length} gedaan` },
     }],
@@ -945,6 +964,7 @@ function loodsMessage(datum, missies, base, open = true) {
     }, {
       type: 1, components: [
         { type: 2, style: 2, custom_id: `loods:aanp:${datum}`, label: 'Gedaan aanpassen', emoji: { name: '✏️' } },
+        { type: 2, style: 3, custom_id: `loods:bet:${datum}`, label: 'Uitbetalen', emoji: { name: '💰' } },
         { type: 2, style: 4, custom_id: `loods:reset:${datum}`, label: 'Reset base', emoji: { name: '🗑️' } },
       ],
     }] : [],
@@ -960,6 +980,10 @@ async function loodsMissies() {
   const vandaag = dkey(new Date());   // TZ = Europe/Brussels (workflow)
   const voorraad = await sb('loods_voorraad?select=base&id=eq.true');
   const base = voorraad && voorraad[0] ? voorraad[0].base : 0;
+  // open geld (zonder update-v2-discord-loods-geld.sql bestaan die kolommen niet → leeg)
+  let geld = [];
+  try { geld = await sb('loods_missies?select=type,discord_id,door,geld,at&betaald_at=is.null&geld=gt.0'); }
+  catch (e) { console.log('Loods-missies: geen geld-kolommen — voer supabase/update-v2-discord-loods-geld.sql uit.'); }
   // vorige dagen: bericht uit het kanaal halen (ook de oude, al grijs gemaakte) en de rij opruimen
   for (const p of posts.filter(p => p.datum < vandaag)) {
     try { await discord(`/channels/${p.channel_id}/messages/${p.message_id}`, 'DELETE'); }
@@ -971,7 +995,7 @@ async function loodsMissies() {
   const huidig = posts.find(p => p.datum === vandaag);
   if (huidig) {
     const missies = await sb(`loods_missies?select=*&datum=eq.${vandaag}`);
-    const msg = loodsMessage(vandaag, missies, base, true);
+    const msg = loodsMessage(vandaag, missies, base, true, geld);
     const sig = m => JSON.stringify([
       m.embeds && m.embeds[0] ? [m.embeds[0].description, m.embeds[0].footer && m.embeds[0].footer.text, m.embeds[0].color] : null,
       (m.components || []).map(r => (r.components || []).map(c => `${c.custom_id}|${c.label}|${!!c.disabled}`)),
@@ -993,7 +1017,7 @@ async function loodsMissies() {
   // nieuw bericht voor vandaag
   if (!huidig) {
     const missies = await sb(`loods_missies?select=*&datum=eq.${vandaag}`);
-    const sent = await discord(`/channels/${kanaal}/messages`, 'POST', loodsMessage(vandaag, missies, base, true));
+    const sent = await discord(`/channels/${kanaal}/messages`, 'POST', loodsMessage(vandaag, missies, base, true, geld));
     await sbInsert('loods_discord', { datum: vandaag, channel_id: kanaal, message_id: sent.id });
     console.log(`Loods-missies: bericht voor ${vandaag} gepost`);
   }
