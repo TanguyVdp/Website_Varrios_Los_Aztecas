@@ -200,27 +200,46 @@ const AFW_FOUT: Record<string, string> = {
 
 // ---------- loods-missies (kopie uit .github/scripts/agenda-bot.mjs — hou ze gelijk) ----------
 const LOODS_MISSIES = [
-  { id: "handelaar",  label: "Loods handelaar",  kort: "Handelaar",  base: 600, emoji: "🤝" },
-  { id: "skylift",    label: "Loods skylift",    kort: "Skylift",    base: 400, emoji: "🚁" },
-  { id: "terrorbite", label: "Loods terrorbite", kort: "Terrorbite", base: 0,   emoji: "✈️" },
+  { id: "handelaar",  label: "Loods handelaar",  kort: "Handelaar",  base: 600, geld: 30000, emoji: "🤝" },
+  { id: "skylift",    label: "Loods skylift",    kort: "Skylift",    base: 400, geld: 20000, emoji: "🚁" },
+  { id: "terrorbite", label: "Loods terrorbite", kort: "Terrorbite", base: 0,   geld: 25000, emoji: "✈️" },
 ];
 const WEEKDAG = ["zondag", "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag"];
 const nlNum = (n: number) => Number(n || 0).toLocaleString("nl-BE");
+const euro = (n: number) => `€ ${nlNum(n)}`;
 const uurBE = (iso: string) => new Date(iso).toLocaleTimeString("nl-BE", { timeZone: "Europe/Brussels", hour: "2-digit", minute: "2-digit" });
-function loodsMessage(datum: string, missies: any[], base: number, open = true) {
+// wie nog geld krijgt: open (niet betaalde) missies van alle dagen, per persoon; wie niets open heeft staat er niet bij
+function loodsTeBetalen(rows: any[]) {
+  const per = new Map<string, any>();
+  for (const r of [...(rows || [])].sort((a, b) => String(a.at).localeCompare(String(b.at)))) {
+    if (!r.geld || r.betaald_at) continue;
+    const key = r.discord_id || r.door || "?";
+    const p = per.get(key) || { key, discord_id: r.discord_id, door: r.door, geld: 0, aantal: {} as Record<string, number> };
+    p.geld += r.geld;
+    p.aantal[r.type] = (p.aantal[r.type] || 0) + 1;
+    if (r.door) p.door = r.door;   // laatst gekende naam
+    per.set(key, p);
+  }
+  return [...per.values()].sort((a, b) => b.geld - a.geld || String(a.door).localeCompare(String(b.door)));
+}
+function loodsMessage(datum: string, missies: any[], base: number, open = true, geld: any[] = []) {
   const dag = WEEKDAG[new Date(`${datum}T12:00:00Z`).getUTCDay()];
   const gedaan = (id: string) => missies.find((x) => x.type === id);
   const klaar = LOODS_MISSIES.filter((m) => gedaan(m.id)).length;
   const regels = LOODS_MISSIES.map((m, n) => {
     const x = gedaan(m.id);
     const status = x ? `✅ gedaan door ${x.discord_id ? `<@${x.discord_id}>` : `**${x.door || "?"}**`} · ${uurBE(x.at)}` : "❌ nog niet gedaan";
-    return `${["1️⃣", "2️⃣", "3️⃣"][n] || `${n + 1}.`} **${m.emoji} ${m.label}**${m.base ? ` · +${nlNum(m.base)} base` : ""}\n${status}`;
+    return `${["1️⃣", "2️⃣", "3️⃣"][n] || `${n + 1}.`} **${m.emoji} ${m.label}**${m.base ? ` · +${nlNum(m.base)} base` : ""} · 💰 ${euro(m.geld)}\n${status}`;
   });
+  const tb = loodsTeBetalen(geld);
+  const geldTekst = tb.length
+    ? `💰 **Nog uit te betalen**\n${tb.map((p) => `${p.discord_id ? `<@${p.discord_id}>` : `**${p.door || "?"}**`} — **${euro(p.geld)}** · ${LOODS_MISSIES.filter((m) => p.aantal[m.id]).map((m) => `${m.emoji} ${p.aantal[m.id]}×`).join(" ")}`).join("\n")}\n**Totaal: ${euro(tb.reduce((s, p) => s + p.geld, 0))}**`
+    : "💰 **Nog uit te betalen:** niemand";
   return {
     content: "",
     embeds: [{
       title: `📦 Loods missies — ${dag} ${datum.slice(8, 10)}/${datum.slice(5, 7)}`,
-      description: `${regels.join("\n\n")}\n\n🧪 **Momenteel in loods: ${nlNum(base)} base**`,
+      description: `${regels.join("\n\n")}\n\n🧪 **Momenteel in loods: ${nlNum(base)} base**\n\n${geldTekst}`,
       color: !open ? 0x6b7280 : klaar === LOODS_MISSIES.length ? 0x22c55e : 0xf59e0b,
       footer: { text: open ? `${klaar}/${LOODS_MISSIES.length} gedaan · elke missie 1× per dag · om 00u komt een nieuw bericht` : `Dag afgesloten · ${klaar}/${LOODS_MISSIES.length} gedaan` },
     }],
@@ -233,6 +252,7 @@ function loodsMessage(datum: string, missies: any[], base: number, open = true) 
     }, {
       type: 1, components: [
         { type: 2, style: 2, custom_id: `loods:aanp:${datum}`, label: "Gedaan aanpassen", emoji: { name: "✏️" } },
+        { type: 2, style: 3, custom_id: `loods:bet:${datum}`, label: "Uitbetalen", emoji: { name: "💰" } },
         { type: 2, style: 4, custom_id: `loods:reset:${datum}`, label: "Reset base", emoji: { name: "🗑️" } },
       ],
     }] : [],
@@ -283,17 +303,41 @@ Deno.serve(async (req) => {
   // ---------- loods-missies (los van de site: iedereen die het kanaal ziet, ook zonder profiel) ----------
   // custom_id: loods:m:<missie>:<datum> (knop) · loods:reset:<datum> (knop → venster) · loods:resetf:<datum> (venster met code)
   //            loods:aanp:<datum> (knop → venster) · loods:aanpf:<datum> (venster met code → keuzelijst) · loods:aanps:<datum> (keuzelijst)
+  //            loods:bet:<datum> (knop → venster) · loods:betf:<datum> (venster met code → keuzelijst) · loods:bets:<datum> (wie uitbetaald, "*" = iedereen)
   if (kind === "loods") {
     const [, sub, a, b] = String(i.data?.custom_id ?? "").split(":");
     const datum = sub === "m" ? b : a;
     const door = String(i.member?.nick || i.member?.user?.global_name || i.member?.user?.username || "?");
     if (datum !== vandaag()) return ephemeral("Dit is het bericht van een vorige dag — gebruik het nieuwste bericht in het kanaal.");
+    // open geld van alle dagen (zonder update-v2-discord-loods-geld.sql bestaan die kolommen niet → leeg)
+    const geldRijen = async () => {
+      const { data, error } = await sb.from("loods_missies").select("type,discord_id,door,geld,at").is("betaald_at", null).gt("geld", 0);
+      return error ? [] : (data ?? []);
+    };
     const laden = async () => {
-      const [{ data: missies }, { data: vr }] = await Promise.all([
+      const [{ data: missies }, { data: vr }, geld] = await Promise.all([
         sb.from("loods_missies").select("*").eq("datum", datum),
         sb.from("loods_voorraad").select("base").eq("id", true).maybeSingle(),
+        geldRijen(),
       ]);
-      return loodsMessage(datum, missies ?? [], vr?.base ?? 0, true);
+      return loodsMessage(datum, missies ?? [], vr?.base ?? 0, true, geld);
+    };
+    const kanaalBijwerken = async () => {
+      const { data: post } = await sb.from("loods_discord").select("channel_id,message_id").eq("datum", datum).maybeSingle();
+      if (post) await discord(`/channels/${post.channel_id}/messages/${post.message_id}`, "PATCH", await laden());
+    };
+    // keuzelijst (enkel zichtbaar voor wie de code invulde): aankruisen = uitbetaald
+    const betaalLijst = async (tekst: string) => {
+      const open = loodsTeBetalen(await geldRijen()).slice(0, 24);
+      if (!open.length) return { flags: 64, content: `${tekst}\n✅ Iedereen is uitbetaald.`, components: [] };
+      return { flags: 64, content: tekst, components: [{ type: 1, components: [{
+        type: 3, custom_id: `loods:bets:${datum}`, placeholder: "Wie is uitbetaald?", min_values: 1, max_values: open.length + 1,
+        options: [
+          ...open.map((p) => ({ label: `${p.door || "?"} — ${euro(p.geld)}`.slice(0, 100), value: String(p.key).slice(0, 100), emoji: { name: "💰" },
+            description: LOODS_MISSIES.filter((m) => p.aantal[m.id]).map((m) => `${m.kort} ${p.aantal[m.id]}×`).join(" · ").slice(0, 100) })),
+          { label: "Iedereen (alles op 0)", value: "*", emoji: { name: "🗑️" }, description: "Alles is uitbetaald / geld resetten" },
+        ],
+      }] }] };
     };
     const bijwerken = async () => json({ type: 7, data: await laden() });
     const codeFout = () => {   // null = code juist
@@ -331,9 +375,7 @@ Deno.serve(async (req) => {
         const { error } = await sb.rpc("fn_loods_zet", { p_datum: datum, p_type: m.id, p_aan: aan, p_discord_id: discordId, p_door: door });
         if (error) return json({ type: 7, data: { content: `⚠️ Er ging iets mis: ${error.message}`, components: [] } });
       }
-      // het bericht in het kanaal bijwerken
-      const { data: post } = await sb.from("loods_discord").select("channel_id,message_id").eq("datum", datum).maybeSingle();
-      if (post) await discord(`/channels/${post.channel_id}/messages/${post.message_id}`, "PATCH", await laden());
+      await kanaalBijwerken();
       const samen = LOODS_MISSIES.map((m) => `${gekozen.has(m.id) ? "✅" : "❌"} ${m.kort}`).join(" · ");
       return json({ type: 7, data: await aanpasLijst(`✏️ **Opgeslagen:** ${samen}`) });
     }
@@ -346,6 +388,21 @@ Deno.serve(async (req) => {
         return ephemeral(`Er ging iets mis: ${m}`);
       }
       return bijwerken();
+    }
+    if (sub === "bet") return codeVenster(`loods:betf:${datum}`, "Uitbetalen");
+    if (sub === "betf") {
+      const fout = codeFout();
+      if (fout) return ephemeral(fout);
+      return json({ type: 4, data: await betaalLijst("💰 **Uitbetalen** — kruis aan wie zijn geld gekregen heeft.") });
+    }
+    if (sub === "bets") {
+      const gekozen = ((i.data?.values ?? []) as string[]);
+      const alles = gekozen.includes("*");
+      const namen = alles ? "iedereen" : loodsTeBetalen(await geldRijen()).filter((p) => gekozen.includes(String(p.key).slice(0, 100))).map((p) => p.door || "?").join(", ");
+      const { error } = await sb.rpc("fn_loods_betaald", { p_keys: alles ? null : gekozen, p_door: door });
+      if (error) return json({ type: 7, data: { content: `⚠️ Er ging iets mis: ${error.message}`, components: [] } });
+      await kanaalBijwerken();
+      return json({ type: 7, data: await betaalLijst(`💰 **Uitbetaald:** ${namen || "—"}`) });
     }
     if (sub === "reset") return codeVenster(`loods:resetf:${datum}`, "Base coke resetten");
     if (sub === "resetf") {
