@@ -78,7 +78,7 @@
       <a class="me-chip ${n ? 'has-new' : ''}" href="#/amfi/${own.id}" style="--accent:var(--sky)">
         ${n ? `<i class="me-badge">+${n}</i>` : ''}
         <span class="me-ic">${I('message', 13)}</span>
-        <span>Ticket #${String(own.nr).padStart(3, '0')}<span class="me-dim"> · ${n ? `${n === 1 ? 'nieuw bericht' : n + ' nieuwe berichten'}` : own.status === 'wachtrij' ? `plaats ${pos} in de wachtrij` : `in behandeling bij <span class="tcap">${U.esc(own.medewerker_naam)}</span>`}</span></span>
+        <span>Amfi ticket #${own.nr}<span class="me-dim"> · ${n ? `${n === 1 ? 'nieuw bericht' : n + ' nieuwe berichten'}` : own.status === 'wachtrij' ? `plaats ${pos} in de wachtrij` : `in behandeling bij <span class="tcap">${U.esc(own.medewerker_naam)}</span>`}</span></span>
       </a>`);
     }
     if (me.amfi_staff) {

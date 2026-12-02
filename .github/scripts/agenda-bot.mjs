@@ -478,7 +478,7 @@ function amfiMessage(t) {
   return {
     allowed_mentions: { parse: [] },
     embeds: [{
-      title: `Amfi ticket #${String(t.nr).padStart(3, '0')}`,
+      title: `Amfi ticket - ${t.user_name} #${t.nr}`,
       url: `${SITE_URL}#/amfi/${t.id}`,
       description: `**${t.user_name}** heeft een ticket aangemaakt om **${aantal} amfetamine** om te zetten${recept ? ` — ${recept}` : ''}.\n\n**Status:** ${s.emoji} ${s.label}${door ? ` — ${door}` : ''}`,
       color: s.color
@@ -495,7 +495,7 @@ async function amfi() {
   const byTicket = new Map(posts.map(p => [p.ticket_id, p]));
   const since = Date.now() - 24 * HOUR;
   for (const t of tickets) {
-    const msg = amfiMessage(t), sig = msg.embeds[0].description, post = byTicket.get(t.id);
+    const msg = amfiMessage(t), sig = `${msg.embeds[0].title}\n${msg.embeds[0].description}`, post = byTicket.get(t.id);
     if (!post) {
       // nieuw → posten (enkel van de laatste 24u, zodat oude tickets er niet ineens allemaal in komen)
       if (new Date(t.created_at).getTime() < since) continue;
