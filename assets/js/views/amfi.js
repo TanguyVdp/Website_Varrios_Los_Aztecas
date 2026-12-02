@@ -6,7 +6,8 @@
 (function (App) {
   const U = App.U, C = App.C, I = App.icon, AM = App.AMFI;
   const ui = { tab: 'mijn' };
-  const nr = t => '#' + String(t.nr).padStart(3, '0');
+  const nr = t => '#' + t.nr;
+  const naam = t => `Amfi ticket - ${t.user_name} ${nr(t)}`;   // bv. "Amfi ticket - Bob F. #1" (zelfde titel als in Discord)
 
   const isStaff = ctx => !!(ctx.me && ctx.me.amfi_staff) || App.boss.unlocked();
   // wie de actie doet. Als gangpot werken: in een gangpot-ticket ben je de gangpot, bij andermans ticket je eigen account
@@ -268,7 +269,7 @@
     return `
       <div class="boss-sec-head" style="--accent:var(--sky);--accent-soft:var(--sky-soft)">
         <a class="auth-back" href="#/amfi">${I('back', 14)} Tickets</a>
-        <div class="bsh-title"><span class="btile-ic sm">${I('message', 18)}</span><h2>Ticket ${nr(t)}</h2>${pill(AM.STATUS, t.status)}</div>
+        <div class="bsh-title"><span class="btile-ic sm">${I('message', 18)}</span><h2>${U.esc(naam(t))}</h2>${pill(AM.STATUS, t.status)}</div>
       </div>
       <div class="tk-layout">
         <section class="card flush chat-card">
@@ -307,7 +308,7 @@
   }
 
   App.views.amfi = {
-    title: ctx => { const t = ctx.params[0] && ctx.state.tickets.find(x => x.id === ctx.params[0]); return t ? `Ticket ${nr(t)}` : 'Amfi loods'; },
+    title: ctx => { const t = ctx.params[0] && ctx.state.tickets.find(x => x.id === ctx.params[0]); return t ? naam(t) : 'Amfi loods'; },
     render(ctx) {
       if (ctx.params[0]) {
         const t = ctx.state.tickets.find(x => x.id === ctx.params[0]);
