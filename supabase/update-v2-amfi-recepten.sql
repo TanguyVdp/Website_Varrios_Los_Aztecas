@@ -75,7 +75,7 @@ begin
   v_rec := _amfi_recept(p_levering, p_keer);
   if v_rec is null then raise exception 'ONGELDIGE_LEVERING'; end if;
   v_loods := (v_basis ->> 'mythisch_loods')::int;
-  v_label := case p_levering when 'r1_zelf' then 'Recept 1 · coke bladeren zelf' when 'r1_inkoop' then 'Recept 1 · coke bladeren ingekocht' else 'Recept 2' end;
+  v_label := case p_levering when 'r1_zelf' then 'Recept 1 (XN-10) · coke bladeren zelf' when 'r1_inkoop' then 'Recept 1 (XN-10) · coke bladeren ingekocht' else 'Recept 2 (2-XDA)' end;
   -- de offerte komt van de server (niet uit de browser)
   v_quote := jsonb_build_object('type', 'ruil', 'keer', p_keer, 'levering', p_levering,
     'recept', case when p_levering = 'r2' then 'r2' else 'r1' end, 'label', v_label,

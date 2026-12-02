@@ -23,15 +23,18 @@
     { aantal: 75, minRank: 'generaal', label: 'Vanaf Generaal' }
   ];
   A.RECEPTEN = {
-    r1: { label: 'Recept 1', kort: 'Voordeliger bij kloppen', info: 'Verkoopt voor € 18.000 bij kloppen en ongeveer € 22.000 bij NPC.' },
-    r2: { label: 'Recept 2', kort: "Voordeliger bij NPC's",   info: 'Verkoopt voor € 28.000 bij kloppen en € 40.000 bij NPC.' }
+    r1: { label: 'Recept 1', product: 'XN-10', kort: 'Voordeliger bij kloppen', info: 'Verkoopt voor € 18.000 bij kloppen en ongeveer € 22.000 bij NPC.' },
+    r2: { label: 'Recept 2', product: '2-XDA', kort: "Voordeliger bij NPC's",   info: 'Verkoopt voor € 28.000 bij kloppen en € 40.000 bij NPC.' }
   };
+  A.receptNaam = key => { const r = A.RECEPTEN[key]; return r ? `${r.label} (${r.product})` : ''; };
   A.VARIANTEN = {
     r1_zelf:   { recept: 'r1', label: 'Coke bladeren zelf aanleveren',      kort: 'coke bladeren zelf' },
     r1_inkoop: { recept: 'r1', label: 'Coke bladeren laten inkopen door ons', kort: 'coke bladeren ingekocht', info: 'Hiervoor wordt € 200 per blad gevraagd (zit al in het wit geld).' },
     r2:        { recept: 'r2', label: 'Recept 2',                            kort: '' }
   };
-  A.variantLabel = key => { const v = A.VARIANTEN[key]; return v ? A.RECEPTEN[v.recept].label + (v.kort ? ` · ${v.kort}` : '') : 'Ruil'; };
+  A.variantLabel = key => { const v = A.VARIANTEN[key]; return v ? A.receptNaam(v.recept) + (v.kort ? ` · ${v.kort}` : '') : 'Ruil'; };
+  // label van een ticket-offerte (de database zet er zelf een zonder productnaam in → hier opnieuw opbouwen)
+  A.labelVan = q => q && A.VARIANTEN[q.levering] ? A.variantLabel(q.levering) : (q && q.label) || '';
   A.DEFAULT = {
     ruil: {
       mythisch_loods: 3,       // houdt de loods (de klant krijgt aantal − dit)
