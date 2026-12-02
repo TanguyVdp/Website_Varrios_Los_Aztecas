@@ -33,7 +33,7 @@
     const t = snap.totals;
     return `
       <section class="kpi-row four">
-        ${C.kpi({ label: 'Profielen', value: `${state.users.length}<span class="dim">/${R.MAX_USERS}</span>`, icon: 'users' })}
+        ${C.kpi({ label: 'Profielen', value: `${L.ledenAantal(state.users)}<span class="dim">/${R.MAX_USERS}</span>`, icon: 'users' })}
         ${C.kpi({ label: 'Totaal ingelegd', value: U.num(t.ingelegd), icon: 'sprout' })}
         ${C.kpi({ label: 'Zakjes klaar', value: U.num(t.zakjesKlaar), icon: 'box', tone: 'lime' })}
         ${C.kpi({ label: 'Nog tegoed', value: U.num(t.nogTegoed), icon: 'inbox', tone: 'violet' })}
@@ -256,10 +256,11 @@
   function sLeden({ state }) {
     const users = [...state.users].sort((a, b) => a.sort_order - b.sort_order);
     const vrij = users.filter(u => !u.pin && !L.isGangpot(u)).length;
+    const aantal = L.ledenAantal(users);   // gangpot telt niet mee
     return `
       <section class="card flush">
-        ${C.cardHead('Ledenlijst', 'users', `<button class="btn violet sm" data-new-profile ${users.length >= R.MAX_USERS ? 'disabled' : ''}>${I('plus', 13)} Profiel aanmaken</button>`)}
-        <p class="muted small card-pad">${users.length}/${R.MAX_USERS} profielen${vrij ? ` · ${vrij} zonder Discord (kunnen niet inloggen)` : ''} · ${I('grip', 12)} sleep om de volgorde te bepalen · vink aan wie toegang heeft. <b>Boss menu</b> geeft ook opslag.</p>
+        ${C.cardHead('Ledenlijst', 'users', `<button class="btn violet sm" data-new-profile ${aantal >= R.MAX_USERS ? 'disabled' : ''}>${I('plus', 13)} Profiel aanmaken</button>`)}
+        <p class="muted small card-pad">${aantal}/${R.MAX_USERS} leden${users.length > aantal ? ' (+ gangpot)' : ''}${vrij ? ` · ${vrij} zonder Discord (kunnen niet inloggen)` : ''} · ${I('grip', 12)} sleep om de volgorde te bepalen · vink aan wie toegang heeft. <b>Boss menu</b> geeft ook opslag.</p>
         <div class="table-wrap"><table class="table boss-table leden-table">
           <thead><tr><th></th><th>Lid</th><th>Status</th>${App.ACCESS.map(a => `<th class="center">${a.label}${a.hint ? `<small>${a.hint}</small>` : ''}</th>`).join('')}<th>Discord</th><th></th></tr></thead>
           <tbody id="order-body">${users.map(u => { const gp = L.isGangpot(u); return `<tr data-row="${u.id}">
@@ -400,16 +401,19 @@
     </div>`;
   }
   const RUIL_FIELDS = [
-    ['amfetamine', 'Amfetamine per ticket', 'exact zoveel'],
-    ['coke_bladeren', 'Coke bladeren', 'van de klant'],
-    ['lidocaine', 'Lidocaïne', 'van de klant'],
-    ['wit_geld', 'Wit geld €', 'naar de loods'],
-    ['zwart_geld', 'Zwart geld €', 'van de klant'],
-    ['mythisch_klant', 'Mythische terug', 'naar de klant'],
-    ['mythisch_loods', 'Mythische loods', 'blijft in de loods'],
+    ['mythisch_loods', 'Mythische loods', 'klant krijgt aantal − dit'],
     ['cooldown_uur', 'Cooldown (uur)', 'na het afronden']
   ];
   const ruilGrid = (attr, fields, r) => `<div class="ruil-grid">${fields.map(([k, label, hint]) => `<label class="field"><span>${label} <em>${hint}</em></span><input class="input mono" data-${attr}="${k}" type="number" min="0" step="1" value="${r[k]}"></label>`).join('')}</div>`;
+  // per recept-variant de velden die er toe doen (de rest blijft 0)
+  const REC_FIELDS = { r1_zelf: ['coke_bladeren', 'lidocaine', 'wit_geld'], r1_inkoop: ['coke_ingekocht', 'lidocaine', 'wit_geld'], r2: ['lidocaine', 'ammoniak', 'wit_geld', 'zwart_geld'] };
+  const VELD_LABEL = { coke_bladeren: 'Coke bladeren', coke_ingekocht: 'Coke (wij kopen)', lidocaine: 'Lidocaïne', ammoniak: 'Ammoniak', wit_geld: 'Wit €', zwart_geld: 'Zwart €' };
+  const recTable = (v, rec) => `
+    <div class="rec-block"><span class="eyebrow">${AM.variantLabel(v)}</span>
+      <div class="table-wrap"><table class="table rec-table">
+        <thead><tr><th>Amfetamine</th>${REC_FIELDS[v].map(k => `<th class="num">${VELD_LABEL[k]}</th>`).join('')}</tr></thead>
+        <tbody>${AM.MATEN.map(m => `<tr><td><b class="mono">${m.aantal}</b> <span class="dim small">${m.label.toLowerCase()}</span></td>${REC_FIELDS[v].map(k => `<td><input class="input mono" type="number" min="0" step="1" data-rec="${v}|${m.aantal}|${k}" value="${rec[v][m.aantal][k]}"></td>`).join('')}</tr>`).join('')}</tbody>
+      </table></div></div>`;
   const mEur = n => AM.eur(n);
 
   function sAmfi(ctx) {
@@ -428,7 +432,7 @@
     return `
       <div class="kpi-row four">
         ${C.kpi({ label: 'Mythische (loods)', value: U.num(t.mythisch_loods), icon: 'flask', tone: 'sky', sub: `+${U.num(s.ruil.mythisch_loods)} per afgeronde ruil` })}
-        ${C.kpi({ label: 'Wit geld verdiend', value: mEur(t.wit_geld), icon: 'euro', tone: 'lime', sub: `+${mEur(s.ruil.wit_geld)} of ${mEur(s.ruil_groot.wit_geld)} per ruil` })}
+        ${C.kpi({ label: 'Wit geld verdiend', value: mEur(t.wit_geld), icon: 'euro', tone: 'lime', sub: t.zwart_geld ? `+ ${mEur(t.zwart_geld)} zwart geld` : 'volgens recept en aantal' })}
         ${C.kpi({ label: 'Mensen geholpen', value: U.num(t.geholpen), icon: 'users', tone: 'violet', sub: `${U.num(t.mythisch_klant)} mythische uitgedeeld` })}
         ${C.kpi({ label: 'Inkoop nog uit te betalen', value: mEur(t.kost), icon: 'box', tone: 'warn', sub: t.kost_zwart ? `+ ${mEur(t.kost_zwart)} zwart` : betaald.length ? `${mEur(betaaldTot)} al uitbetaald` : `${U.num(inkoop.length)} registraties` })}
       </div>
@@ -512,12 +516,11 @@
       <div class="grid-2 amfi-boss">
         <section class="card">
           ${C.cardHead('Instellingen', 'gear')}
-          <p class="muted small">De vaste ruil per ticket en de producten met hun prijs. Nieuwe tickets gebruiken deze waarden; bestaande tickets houden de ruil van toen ze aangemaakt werden. Vink <b>inkoop</b> aan bij de winkels waarvan producten als inkoop geregistreerd mogen worden. Prijs leeg = geen prijs (kan niet als inkoop).</p>
+          <p class="muted small">Wat de klant meebrengt per recept en per aantal amfetamine (30 vanaf Broeder, 50 vanaf Veteraan, 75 vanaf Generaal), en de producten met hun prijs. Nieuwe tickets gebruiken deze waarden; bestaande tickets houden de ruil van toen ze aangemaakt werden. Vink <b>inkoop</b> aan bij de winkels waarvan producten als inkoop geregistreerd mogen worden. Prijs leeg = geen prijs (kan niet als inkoop).</p>
           <form class="stack" id="am-form" autocomplete="off">
-            <span class="eyebrow">${AM.NIVEAUS[0].label}</span>
+            <span class="eyebrow">Algemeen</span>
             ${ruilGrid('ruil', RUIL_FIELDS, s.ruil)}
-            <span class="eyebrow">${AM.NIVEAUS[1].label}</span>
-            ${ruilGrid('ruil-groot', RUIL_FIELDS.filter(([k]) => k !== 'cooldown_uur'), s.ruil_groot)}
+            ${Object.keys(AM.VARIANTEN).map(v => recTable(v, s.recepten)).join('')}
             <div class="field"><span>Winkels & producten</span>
               <div id="am-shops">${s.winkels.map(shopCard).join('')}</div>
               <button type="button" class="btn ghost sm" id="am-shop-add">${I('plus', 13)} Winkel / locatie toevoegen</button>
@@ -581,7 +584,7 @@
   const SECTIONS = [
     { id: 'leden', label: 'Ledenlijst', icon: 'users', tone: 'violet',
       desc: 'Profielen aanmaken of verwijderen, Discord koppelen, foto, rang, volgorde en wie waar toegang heeft (ook Boss menu).',
-      badge: ({ state }) => { const v = state.users.filter(u => !u.pin && !L.isGangpot(u)).length; return { t: `${state.users.length} profielen${v ? ` · ${v} zonder Discord` : ''}`, tone: 'violet' }; } },
+      badge: ({ state }) => { const v = state.users.filter(u => !u.pin && !L.isGangpot(u)).length; return { t: `${L.ledenAantal(state.users)}/${R.MAX_USERS} leden${v ? ` · ${v} zonder Discord` : ''}`, tone: 'violet' }; } },
     { id: 'loods', label: 'Wiet loods-instellingen', icon: 'leaf', tone: 'lime',
       desc: 'Overzicht per persoon, cijfers corrigeren, registreren namens iemand, klanten, wachtrij en logboek.',
       badge: ({ snap }) => snap.baseline.paused ? { t: 'gepauzeerd', tone: 'warn' } : { t: 'actief', tone: 'lime' } },
@@ -945,9 +948,12 @@
               })).filter(w => w.naam.trim() || w.producten.length);
               const ruil = {};
               root.querySelectorAll('[data-ruil]').forEach(i => { ruil[i.dataset.ruil] = i.value === '' ? NaN : Number(i.value); });
-              const ruil_groot = {};
-              root.querySelectorAll('[data-ruil-groot]').forEach(i => { ruil_groot[i.dataset.ruilGroot] = i.value === '' ? NaN : Number(i.value); });
-              await App.store.bossSetAmfiSettings({ ruil, ruil_groot, winkels });
+              const recepten = {};
+              root.querySelectorAll('[data-rec]').forEach(i => {
+                const [v, n, k] = i.dataset.rec.split('|');
+                ((recepten[v] = recepten[v] || {})[n] = recepten[v][n] || {})[k] = i.value === '' ? NaN : Number(i.value);
+              });
+              await App.store.bossSetAmfiSettings({ ruil, recepten, winkels });
               C.toast('Amfi-instellingen opgeslagen');
             } catch (ex) { root.querySelector('#am-err').textContent = U.friendlyError(ex); }
           });

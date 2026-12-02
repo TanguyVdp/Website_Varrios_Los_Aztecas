@@ -1,5 +1,6 @@
-/* Amfi loods: tickets voor de vaste ruil (App.AMFI.DEFAULT.ruil, aanpasbaar in Boss menu → Amfi loods).
- * Een lid maakt een ticket, de Varrios bot zet meteen in het ticket wat er mee moet. Amfi-medewerkers (vinkje in
+/* Amfi loods: tickets voor een vaste ruil (App.AMFI.DEFAULT.recepten, aanpasbaar in Boss menu → Amfi loods).
+ * Een lid kiest een recept (+ bij recept 1: coke bladeren zelf of laten inkopen) en een aantal volgens zijn rang,
+ * de Varrios bot zet meteen in het ticket wat er mee moet. Amfi-medewerkers (vinkje in
  * het Boss menu) zien de wachtrij, nemen een ticket op, chatten en ronden af ("ruil gedaan"). Daarna heeft het lid
  * een cooldown: het aftellertje staat bovenaan de Amfi loods en rechtsboven op de kaart in de lobby. */
 (function (App) {
@@ -39,7 +40,7 @@
         <span class="tk-nr mono">${nr(t)}${(n => n ? `<i class="tk-new">+${n}</i>` : '')((t.user_id === ctx.me.id || t.medewerker_id === ctx.me.id) ? AM.unread(t, ctx.me.id) : 0)}</span>
         ${staffView ? C.avatar(u, 34) : `<span class="tk-ic">${I('flask', 16)}</span>`}
         <div class="tk-main">
-          <div class="abs-top">${staffView ? `<b class="tcap">${U.esc(t.user_name)}</b>` : `<b>${U.num(sm.out)} ${sm.label}</b>`}${pill(AM.STATUS, t.status)}${AM.isRuil(t) ? '' : pill(AM.LEVERING, t.levering)}</div>
+          <div class="abs-top">${staffView ? `<b class="tcap">${U.esc(t.user_name)}</b>` : `<b>${U.num(sm.out)} ${sm.label}</b>`}${pill(AM.STATUS, t.status)}${AM.isRuil(t) ? (t.quote.label ? `<span class="rpill" style="--accent:var(--sky)">${I('flask', 11)}${U.esc(t.quote.label)}</span>` : '') : pill(AM.LEVERING, t.levering)}</div>
           <div class="tk-meta">
             <span>${U.num(sm.in)} amfetamine → ${U.num(sm.out)} ${sm.label}</span>
             ${t.levering === 'wij' ? `<span class="gold">${fmt(t.quote.te_betalen)}</span>` : ''}
@@ -58,7 +59,7 @@
   // knop rechtsboven: naar je open ticket, nieuw ticket, of het aftellertje van je cooldown
   function heroAction(ctx, open) {
     if (open) return `<button class="btn ghost lg" data-open="${open.id}">${I('message', 16)} Naar mijn ticket ${nr(open)}</button>`;
-    if (!AM.niveausVoor(ctx.me).length) return `
+    if (!AM.magTicket(ctx.me)) return `
       <div class="amfi-cd">
         <span class="amfi-cd-label">${I('lock', 13)} Nieuw ticket</span>
         <b>Vanaf rang Broeder</b>
@@ -82,16 +83,14 @@
     const done = state.tickets.filter(t => !AM.OPEN(t.status)).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at)).slice(0, 10);
     const tab = staff ? ui.tab : 'mijn';
     const open = isGp(ctx) ? null : mine.find(t => AM.OPEN(t.status));   // de gangpot mag altijd een nieuw ticket maken
-    const canNew = !open && !App.amfiCooldown(ctx) && AM.niveausVoor(ctx.me).length > 0;
-    // "50 amfetamine + 150 coke bladeren + ..." voor één ruil
-    const brengt = r => [`<b>${U.num(r.amfetamine)} amfetamine</b>`, r.coke_bladeren && `<b>${U.num(r.coke_bladeren)} coke bladeren</b>`, r.lidocaine && `<b>${U.num(r.lidocaine)} lidocaïne</b>`,
-      `<b>${fmt(r.wit_geld)}</b> wit geld`, r.zwart_geld && `<b>${fmt(r.zwart_geld)}</b> zwart geld`].filter(Boolean).join(' + ');
+    const canNew = !open && !App.amfiCooldown(ctx) && AM.magTicket(ctx.me);
     return `
       <section class="abs-hero amfi-hero">
         <div class="abs-hero-text">
           <span class="lh-eyebrow sky">${I('flask', 13)} Amfi loods</span>
           <h2>Ruil via een <span class="sky">ticket</span></h2>
-          ${AM.NIVEAUS.map(n => `<p class="muted"><b>${n.label}:</b> breng ${brengt(st[n.key])} naar de loods en je krijgt <b>${U.num(st[n.key].mythisch_klant)} mythische</b> terug.</p>`).join('')}
+          ${Object.values(AM.RECEPTEN).map(r => `<p class="muted"><b>${r.label}</b> — ${r.kort.toLowerCase()}. <span class="dim small">${r.info}</span></p>`).join('')}
+          <p class="muted">Hoeveel je mag omzetten hangt af van je rang: ${AM.MATEN.map(m => `<b>${m.aantal}</b> ${m.label.toLowerCase()}`).join(', ')}. Je krijgt het aantal min ${U.num(st.ruil.mythisch_loods)} mythische terug.</p>
           <p class="muted">Je komt in de wachtrij en een medewerker helpt je verder in je ticket. Na je ruil kan je pas na ${U.num(st.ruil.cooldown_uur)} uur een nieuw ticket maken.</p>
           <div class="lh-meta"><span>${I('clock', 13)} ${queue.length} in de wachtrij</span><span>${I('message', 13)} ${busy.length} in behandeling</span></div>
         </div>
@@ -122,11 +121,13 @@
   function ruilHtml(q) {
     return `
       <div class="q-box">
-        <span class="eyebrow">Breng mee naar de loods</span>
+        <span class="eyebrow">Breng mee naar de loods${q.label ? ` · ${U.esc(q.label)}` : ''}</span>
         <ul class="q-list">
           <li><span>Amfetamine</span><b class="mono">${U.num(q.amfetamine)}</b></li>
           ${q.coke_bladeren ? `<li><span>Coke bladeren</span><b class="mono">${U.num(q.coke_bladeren)}</b></li>` : ''}
           ${q.lidocaine ? `<li><span>Lidocaïne</span><b class="mono">${U.num(q.lidocaine)}</b></li>` : ''}
+          ${q.ammoniak ? `<li><span>Ammoniak</span><b class="mono">${U.num(q.ammoniak)}</b></li>` : ''}
+          ${q.coke_ingekocht ? `<li><span>Coke bladeren <em>— wij kopen ze in, zit in het wit geld</em></span><b class="mono">${U.num(q.coke_ingekocht)} <i class="zw">ingekocht</i></b></li>` : ''}
           <li><span>Wit geld</span><b class="mono">${fmt(q.wit_geld)}</b></li>
           ${q.zwart_geld ? `<li><span>Zwart geld</span><b class="mono">${fmt(q.zwart_geld)} <i class="zw">zwart</i></b></li>` : ''}
         </ul>
@@ -155,33 +156,53 @@
   }
 
   // ---------- nieuw ticket ----------
+  // keuzekaart (radio) met titel, korte uitleg en kleine tekst
+  const opt = (name, value, title, sub, info) => `
+    <label class="tk-opt"><input type="radio" name="${name}" value="${value}"><span><b>${title}</b>${sub ? `<em>${sub}</em>` : ''}${info ? `<small>${info}</small>` : ''}</span></label>`;
   function newTicketModal(ctx) {
-    const tiers = AM.niveausVoor(ctx.me), quoteOf = k => AM.quote(ctx.state.settings.amfi, k);
-    let niveau = tiers[0].key;
-    const q = quoteOf(niveau);
-    const hint = q => `Vaste ruil: altijd exact ${U.num(q.amfetamine)} amfetamine per ticket.`;
+    const maten = AM.matenVoor(ctx.me), st = ctx.state.settings.amfi;
+    const sel = { recept: null, coke: null, aantal: maten[maten.length - 1].aantal };   // standaard het grootste dat je mag
+    const variant = () => sel.recept === 'r2' ? 'r2' : sel.recept === 'r1' && sel.coke ? `r1_${sel.coke}` : null;
     C.modal.open(`
-      <div class="af-head"><span class="af-ic" style="--accent:var(--sky)">${I('flask', 18)}</span><div><h3>Nieuw ticket</h3><p class="muted small" id="tk-hint">${hint(q)}</p></div></div>
+      <div class="af-head"><span class="af-ic" style="--accent:var(--sky)">${I('flask', 18)}</span><div><h3>Nieuw ticket</h3><p class="muted small">Kies je recept en hoeveel amfetamine je wil omzetten.</p></div></div>
       <form class="stack" id="tk-form" autocomplete="off">
-        ${tiers.length > 1 ? C.seg('niveau', tiers.map(n => ({ value: n.key, label: `${U.num(quoteOf(n.key).amfetamine)}× amfetamine` })), niveau) : ''}
-        <div id="tk-ruil">${ruilHtml(q)}</div>
-        <p class="muted small">${I('clock', 12)} Na je ruil kan je pas na ${U.num(q.cooldown_uur)} uur een nieuw ticket maken.</p>
+        <div class="field"><span>Recept</span>
+          <div class="tk-opts two">${Object.entries(AM.RECEPTEN).map(([k, r]) => opt('recept', k, r.label, r.kort, r.info)).join('')}</div></div>
+        <div class="field" id="tk-coke" style="display:none"><span>Coke bladeren</span>
+          <div class="tk-opts two">${opt('coke', 'zelf', AM.VARIANTEN.r1_zelf.label, '', 'Je brengt de coke bladeren zelf mee naar de loods.')}${opt('coke', 'inkoop', AM.VARIANTEN.r1_inkoop.label, '', AM.VARIANTEN.r1_inkoop.info)}</div></div>
+        <div class="field"><span>Hoeveel amfetamine?</span>
+          ${maten.length > 1 ? C.seg('aantal', maten.map(m => ({ value: String(m.aantal), label: String(m.aantal) })), String(sel.aantal)) : `<b class="mono">${maten[0].aantal} amfetamine</b>`}
+          <small class="muted">${AM.MATEN.map(m => `${m.aantal} ${m.label.toLowerCase()}`).join(' · ')}</small></div>
+        <div id="tk-ruil"></div>
+        <p class="muted small">${I('clock', 12)} Na je ruil kan je pas na ${U.num(AM.settings(st).ruil.cooldown_uur)} uur een nieuw ticket maken.</p>
         <label class="field"><span>Opmerking <em>(optioneel)</em></span><textarea class="input" id="tk-opm" rows="2" maxlength="300" placeholder="bv. liefst vandaag nog"></textarea></label>
         <div class="err" id="tk-err"></div>
-        <button class="btn sky-btn block lg" type="submit" id="tk-submit">${I('message', 16)} Ticket aanmaken</button>
+        <button class="btn sky-btn block lg" type="submit" id="tk-submit" disabled>${I('message', 16)} Ticket aanmaken</button>
       </form>`, modal => {
       const $ = s => modal.querySelector(s);
-      C.bindSeg(modal, (name, value) => {
-        niveau = value;
-        modal.querySelectorAll('[data-seg-value]').forEach(b => b.classList.toggle('on', b.dataset.segValue === value));
-        $('#tk-ruil').innerHTML = ruilHtml(quoteOf(value));
-        $('#tk-hint').textContent = hint(quoteOf(value));
+      const refresh = () => {
+        const v = variant();
+        $('#tk-coke').style.display = sel.recept === 'r1' ? '' : 'none';
+        $('#tk-ruil').innerHTML = v ? ruilHtml(AM.quote(st, v, sel.aantal))
+          : `<p class="muted small">${sel.recept === 'r1' ? 'Kies hoe je aan de coke bladeren komt.' : 'Kies eerst een recept.'}</p>`;
+        $('#tk-submit').disabled = !v;
+      };
+      modal.addEventListener('change', e => {
+        if (e.target.name === 'recept') sel.recept = e.target.value;
+        if (e.target.name === 'coke') sel.coke = e.target.value;
+        refresh();
       });
+      C.bindSeg(modal, (name, value) => {
+        sel.aantal = Number(value);
+        modal.querySelectorAll('[data-seg="aantal"] [data-seg-value]').forEach(b => b.classList.toggle('on', b.dataset.segValue === value));
+        refresh();
+      });
+      refresh();
       $('#tk-form').addEventListener('submit', e => {
         e.preventDefault();
         C.busy($('#tk-submit'), async () => {
           try {
-            const t = await App.store.createAmfiTicket(ctx.me.id, { opmerking: $('#tk-opm').value, niveau });
+            const t = await App.store.createAmfiTicket(ctx.me.id, { opmerking: $('#tk-opm').value, variant: variant(), aantal: sel.aantal });
             C.modal.close(); C.toast(`Ticket ${nr(t)} aangemaakt — je staat in de wachtrij`); App.go('amfi/' + t.id);
           } catch (ex) { $('#tk-err').textContent = U.friendlyError(ex); }
         });
@@ -202,7 +223,8 @@
       `${U.num(q.amfetamine)} amfetamine ontvangen`,
       ...(q.coke_bladeren ? [`${U.num(q.coke_bladeren)} coke bladeren ontvangen`] : []),   // oude tickets hebben dit niet
       ...(q.lidocaine ? [`${U.num(q.lidocaine)} lidocaïne ontvangen`] : []),
-      `${fmt(q.wit_geld)} wit geld ontvangen <em>(voor de loods)</em>`,
+      ...(q.ammoniak ? [`${U.num(q.ammoniak)} ammoniak ontvangen`] : []),
+      `${fmt(q.wit_geld)} wit geld ontvangen <em>(voor de loods${q.coke_ingekocht ? ` — incl. ${U.num(q.coke_ingekocht)} coke bladeren die wij inkopen` : ''})</em>`,
       ...(q.zwart_geld ? [`${fmt(q.zwart_geld)} zwart geld ontvangen`] : []),
       `${U.num(q.mythisch_klant)} mythische geleverd aan <span class="tcap">${U.esc(t.user_name)}</span>`
     ];
@@ -210,7 +232,7 @@
       <div class="af-head"><span class="af-ic" style="--accent:var(--lime)">${I('check', 18)}</span><div><h3>Ruil afronden — ${nr(t)}</h3><p class="muted small">Vink alles af wat in-game gebeurd is.</p></div></div>
       <button type="button" class="btn ghost sm block" id="fin-all">${I('check', 13)} Alles aanvinken</button>
       <div class="fin-checks">${checks.map((c, i) => `<label class="fin-check"><input type="checkbox" data-fin="${i}"><span>${c}</span></label>`).join('')}</div>
-      <p class="muted small">De loods houdt <b>${U.num(q.mythisch_loods)} mythische</b> + <b>${fmt(q.wit_geld)}</b> wit geld — dat komt op jouw naam in het overzicht van de Boss. ${U.esc(t.user_name)} kan daarna pas na ${U.num(q.cooldown_uur)} uur een nieuw ticket maken.</p>
+      <p class="muted small">De loods houdt <b>${U.num(q.mythisch_loods)} mythische</b> + <b>${fmt(q.wit_geld)}</b> wit geld${q.zwart_geld ? ` + <b>${fmt(q.zwart_geld)}</b> zwart geld` : ''} — dat komt op jouw naam in het overzicht van de Boss. ${U.esc(t.user_name)} kan daarna pas na ${U.num(q.cooldown_uur)} uur een nieuw ticket maken.</p>
       <div class="row-2"><button class="btn ghost" data-modal-close>Terug</button><button class="btn primary" id="fin-ok" disabled>${I('check', 14)} Ruil gedaan</button></div>`, modal => {
       const boxes = [...modal.querySelectorAll('[data-fin]')], ok = modal.querySelector('#fin-ok'), all = modal.querySelector('#fin-all');
       const sync = () => {
@@ -262,7 +284,8 @@
             ${C.cardHead(AM.isRuil(t) ? 'Ruil' : 'Bestelling', 'flask')}
             <ul class="qs-facts">
               <li><span>Van</span><b class="tcap">${U.esc(t.user_name)}</b></li>
-              <li><span>Brengt binnen</span><b>${U.num(sm.in)} amfetamine${q.coke_bladeren ? ` + ${U.num(q.coke_bladeren)} coke bladeren` : ''}${q.lidocaine ? ` + ${U.num(q.lidocaine)} lidocaïne` : ''}</b></li>
+              ${q.label ? `<li><span>Recept</span><b>${U.esc(q.label)}</b></li>` : ''}
+              <li><span>Brengt binnen</span><b>${U.num(sm.in)} amfetamine${q.coke_bladeren ? ` + ${U.num(q.coke_bladeren)} coke bladeren` : ''}${q.lidocaine ? ` + ${U.num(q.lidocaine)} lidocaïne` : ''}${q.ammoniak ? ` + ${U.num(q.ammoniak)} ammoniak` : ''}</b></li>
               <li><span>Krijgt</span><b>${U.num(sm.out)} ${sm.label}</b></li>
               ${AM.isRuil(t) ? '' : `<li><span>Ingrediënten</span><b>${(AM.LEVERING[t.levering] || AM.LEVERING.ruil).label}</b></li>`}
               <li><span>Status</span><b>${t.status === 'wachtrij' ? `plaats ${pos} in de wachtrij` : AM.STATUS[t.status].label}</b></li>

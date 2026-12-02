@@ -11,6 +11,8 @@
   const L = {};
 
   L.isGangpot = u => !!u && typeof u.name === 'string' && u.name.trim().toLowerCase() === R.GANGPOT_NAME;
+  // aantal leden voor de limiet van R.MAX_USERS: het gedeelde gangpot-profiel telt niet mee
+  L.ledenAantal = users => (users || []).filter(u => !L.isGangpot(u)).length;
 
   // legacy_zakjes ligt vast aan de oude ratio; alles daarboven telt aan de huidige
   L.zakjesForTotal = (legacyZakjes, totalIngelegd) => {

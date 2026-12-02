@@ -166,7 +166,7 @@
         </tr>`).join('');
     return `
       <section class="card flush">
-        ${C.cardHead('Overzicht per profiel', 'users', `<span class="muted small mono">${state.users.length}/${R.MAX_USERS}</span>`)}
+        ${C.cardHead('Overzicht per profiel', 'users', `<span class="muted small mono">${L.ledenAantal(state.users)}/${R.MAX_USERS}</span>`)}
         <div class="table-wrap"><table class="table">
           <thead><tr><th>Naam</th><th class="num">Ingelegd</th><th class="num">Onverwerkt</th><th class="num">Zakjes</th><th class="num">Opgehaald</th><th class="num">Klaar</th><th class="num">Tegoed</th></tr></thead>
           <tbody>${rows}</tbody>
