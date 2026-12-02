@@ -40,7 +40,7 @@
         <span class="tk-nr mono">${nr(t)}${(n => n ? `<i class="tk-new">+${n}</i>` : '')((t.user_id === ctx.me.id || t.medewerker_id === ctx.me.id) ? AM.unread(t, ctx.me.id) : 0)}</span>
         ${staffView ? C.avatar(u, 34) : `<span class="tk-ic">${I('flask', 16)}</span>`}
         <div class="tk-main">
-          <div class="abs-top">${staffView ? `<b class="tcap">${U.esc(t.user_name)}</b>` : `<b>${U.num(sm.out)} ${sm.label}</b>`}${pill(AM.STATUS, t.status)}${AM.isRuil(t) ? (t.quote.label ? `<span class="rpill" style="--accent:var(--sky)">${I('flask', 11)}${U.esc(t.quote.label)}</span>` : '') : pill(AM.LEVERING, t.levering)}</div>
+          <div class="abs-top">${staffView ? `<b class="tcap">${U.esc(t.user_name)}</b>` : `<b>${U.num(sm.out)} ${sm.label}</b>`}${pill(AM.STATUS, t.status)}${AM.isRuil(t) ? (AM.labelVan(t.quote) ? `<span class="rpill" style="--accent:var(--sky)">${I('flask', 11)}${U.esc(AM.labelVan(t.quote))}</span>` : '') : pill(AM.LEVERING, t.levering)}</div>
           <div class="tk-meta">
             <span>${U.num(sm.in)} amfetamine → ${U.num(sm.out)} ${sm.label}</span>
             ${t.levering === 'wij' ? `<span class="gold">${fmt(t.quote.te_betalen)}</span>` : ''}
@@ -89,7 +89,7 @@
         <div class="abs-hero-text">
           <span class="lh-eyebrow sky">${I('flask', 13)} Amfi loods</span>
           <h2>Ruil via een <span class="sky">ticket</span></h2>
-          ${Object.values(AM.RECEPTEN).map(r => `<p class="muted"><b>${r.label}</b> — ${r.kort.toLowerCase()}. <span class="dim small">${r.info}</span></p>`).join('')}
+          ${Object.values(AM.RECEPTEN).map(r => `<p class="muted"><b>${r.label} · <span class="sky">${r.product}</span></b> — ${r.kort.toLowerCase()}. <span class="dim small">${r.info}</span></p>`).join('')}
           <p class="muted">Hoeveel je mag omzetten hangt af van je rang: ${AM.MATEN.map(m => `<b>${m.aantal}</b> ${m.label.toLowerCase()}`).join(', ')}. Je krijgt het aantal min ${U.num(st.ruil.mythisch_loods)} mythische terug.</p>
           <p class="muted">Je komt in de wachtrij en een medewerker helpt je verder in je ticket. Na je ruil kan je pas na ${U.num(st.ruil.cooldown_uur)} uur een nieuw ticket maken.</p>
           <div class="lh-meta"><span>${I('clock', 13)} ${queue.length} in de wachtrij</span><span>${I('message', 13)} ${busy.length} in behandeling</span></div>
@@ -121,7 +121,7 @@
   function ruilHtml(q) {
     return `
       <div class="q-box">
-        <span class="eyebrow">Breng mee naar de loods${q.label ? ` · ${U.esc(q.label)}` : ''}</span>
+        <span class="eyebrow">Breng mee naar de loods${AM.labelVan(q) ? ` · ${U.esc(AM.labelVan(q))}` : ''}</span>
         <ul class="q-list">
           <li><span>Amfetamine</span><b class="mono">${U.num(q.amfetamine)}</b></li>
           ${q.coke_bladeren ? `<li><span>Coke bladeren</span><b class="mono">${U.num(q.coke_bladeren)}</b></li>` : ''}
@@ -167,7 +167,7 @@
       <div class="af-head"><span class="af-ic" style="--accent:var(--sky)">${I('flask', 18)}</span><div><h3>Nieuw ticket</h3><p class="muted small">Kies je recept en hoeveel amfetamine je wil omzetten.</p></div></div>
       <form class="stack" id="tk-form" autocomplete="off">
         <div class="field"><span>Recept</span>
-          <div class="tk-opts two">${Object.entries(AM.RECEPTEN).map(([k, r]) => opt('recept', k, r.label, r.kort, r.info)).join('')}</div></div>
+          <div class="tk-opts two">${Object.entries(AM.RECEPTEN).map(([k, r]) => opt('recept', k, `${r.label} · ${r.product}`, r.kort, r.info)).join('')}</div></div>
         <div class="field" id="tk-coke" style="display:none"><span>Coke bladeren</span>
           <div class="tk-opts two">${opt('coke', 'zelf', AM.VARIANTEN.r1_zelf.label, '', 'Je brengt de coke bladeren zelf mee naar de loods.')}${opt('coke', 'inkoop', AM.VARIANTEN.r1_inkoop.label, '', AM.VARIANTEN.r1_inkoop.info)}</div></div>
         <div class="field"><span>Hoeveel amfetamine?</span>
@@ -284,7 +284,7 @@
             ${C.cardHead(AM.isRuil(t) ? 'Ruil' : 'Bestelling', 'flask')}
             <ul class="qs-facts">
               <li><span>Van</span><b class="tcap">${U.esc(t.user_name)}</b></li>
-              ${q.label ? `<li><span>Recept</span><b>${U.esc(q.label)}</b></li>` : ''}
+              ${AM.labelVan(q) ? `<li><span>Recept</span><b>${U.esc(AM.labelVan(q))}</b></li>` : ''}
               <li><span>Brengt binnen</span><b>${U.num(sm.in)} amfetamine${q.coke_bladeren ? ` + ${U.num(q.coke_bladeren)} coke bladeren` : ''}${q.lidocaine ? ` + ${U.num(q.lidocaine)} lidocaïne` : ''}${q.ammoniak ? ` + ${U.num(q.ammoniak)} ammoniak` : ''}</b></li>
               <li><span>Krijgt</span><b>${U.num(sm.out)} ${sm.label}</b></li>
               ${AM.isRuil(t) ? '' : `<li><span>Ingrediënten</span><b>${(AM.LEVERING[t.levering] || AM.LEVERING.ruil).label}</b></li>`}

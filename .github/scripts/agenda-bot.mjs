@@ -468,16 +468,19 @@ const AMFI_STATUS = {
   klaar:       { label: 'Afgerond',       emoji: '✅', color: 0x9be15d },
   geannuleerd: { label: 'Geannuleerd',    emoji: '❌', color: 0x6b7280 }
 };
+// recept + product (= App.AMFI.variantLabel op de site — gelijk houden)
+const AMFI_RECEPT = { r1_zelf: 'Recept 1 (XN-10) · coke bladeren zelf', r1_inkoop: 'Recept 1 (XN-10) · coke bladeren ingekocht', r2: 'Recept 2 (2-XDA)' };
 function amfiMessage(t) {
   const s = AMFI_STATUS[t.status] || AMFI_STATUS.wachtrij;
   const aantal = (t.quote && t.quote.amfetamine) || t.keer;
+  const recept = t.quote && (AMFI_RECEPT[t.quote.levering] || t.quote.label);
   const door = t.status === 'bezig' ? t.medewerker_naam : t.status === 'klaar' ? (t.afgerond_door_naam || t.medewerker_naam) : null;
   return {
     allowed_mentions: { parse: [] },
     embeds: [{
       title: `Amfi ticket #${String(t.nr).padStart(3, '0')}`,
       url: `${SITE_URL}#/amfi/${t.id}`,
-      description: `**${t.user_name}** heeft een ticket aangemaakt om **${aantal} amfetamine** om te zetten${t.quote && t.quote.label ? ` (${t.quote.label})` : ''}.\n\n**Status:** ${s.emoji} ${s.label}${door ? ` — ${door}` : ''}`,
+      description: `**${t.user_name}** heeft een ticket aangemaakt om **${aantal} amfetamine** om te zetten${recept ? ` — ${recept}` : ''}.\n\n**Status:** ${s.emoji} ${s.label}${door ? ` — ${door}` : ''}`,
       color: s.color
     }]
   };
