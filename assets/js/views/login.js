@@ -64,10 +64,10 @@
         <span class="pt-name">${U.esc(u.name)}</span>${C.rank(u, true)}
         <span class="pt-state"><i></i>${u.owner ? 'eigenaar' : App.hasAccess(u, 'boss') ? 'boss' : 'lid'}</span>
       </button>`).join('');
-    const add = ctx.state.users.length < R.MAX_USERS ? `
+    const add = App.L.ledenAantal(ctx.state.users) < R.MAX_USERS ? `
       <button class="profile-tile add" data-add>
         <span class="avatar add-av" style="--s:48px">${I('plus', 20)}</span>
-        <span class="pt-name">Nieuw</span><span class="pt-state">${ctx.state.users.length}/${R.MAX_USERS}</span>
+        <span class="pt-name">Nieuw</span><span class="pt-state">${App.L.ledenAantal(ctx.state.users)}/${R.MAX_USERS}</span>
       </button>` : '';
     return `
       <div class="auth"><div class="auth-card">

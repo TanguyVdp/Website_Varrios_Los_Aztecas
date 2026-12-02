@@ -477,7 +477,7 @@ function amfiMessage(t) {
     embeds: [{
       title: `Amfi ticket #${String(t.nr).padStart(3, '0')}`,
       url: `${SITE_URL}#/amfi/${t.id}`,
-      description: `**${t.user_name}** heeft een ticket aangemaakt om **${aantal} amfetamine** om te zetten.\n\n**Status:** ${s.emoji} ${s.label}${door ? ` — ${door}` : ''}`,
+      description: `**${t.user_name}** heeft een ticket aangemaakt om **${aantal} amfetamine** om te zetten${t.quote && t.quote.label ? ` (${t.quote.label})` : ''}.\n\n**Status:** ${s.emoji} ${s.label}${door ? ` — ${door}` : ''}`,
       color: s.color
     }]
   };

@@ -127,9 +127,9 @@
   // ---------- amfi loods: tickets (demo) ----------
   const AM = App.AMFI;
   const msg = (from, u, text, ts) => ({ id: U.uid(), from, user_id: u ? u.id : null, user_name: u ? u.name : AM.BOT, text, ts });
-  function newTicket(st, u, opmerking, ts, niveau) {
-    const quote = AM.quote(st.settings.amfi, niveau);
-    const t = { id: U.uid(), nr: ++st.ticketSeq, user_id: u.id, user_name: u.name, keer: quote.keer, levering: 'ruil', opmerking: opmerking || null,
+  function newTicket(st, u, opmerking, ts, variant = 'r1_zelf', aantal = 30) {
+    const quote = AM.quote(st.settings.amfi, variant, aantal);
+    const t = { id: U.uid(), nr: ++st.ticketSeq, user_id: u.id, user_name: u.name, keer: quote.keer, levering: quote.levering, opmerking: opmerking || null,
       quote, status: 'wachtrij', medewerker_id: null, medewerker_naam: null, created_at: ts, updated_at: ts, messages: [] };
     st.tickets.push(t);
     t.messages.push(msg('bot', null, AM.intro(t, AM.position(st.tickets, t)), ts));
@@ -145,7 +145,7 @@
       mythisch_klant: ruil ? q.mythisch_klant : null, mythisch_loods: ruil ? q.mythisch_loods : null });
     const until = new Date(new Date(ts).getTime() + (q.cooldown_uur || 0) * 3600000);
     t.messages.push(msg('bot', null, ruil
-      ? `Ruil afgerond door ${name}: ${U.num(q.amfetamine)} amfetamine + ${q.coke_bladeren ? `${U.num(q.coke_bladeren)} coke bladeren + ` : ''}${q.lidocaine ? `${U.num(q.lidocaine)} lidocaïne + ` : ''}${AM.eur(q.wit_geld)} wit${q.zwart_geld ? ` + ${AM.eur(q.zwart_geld)} zwart` : ''} ontvangen → ${U.num(q.mythisch_klant)} mythische geleverd. Je kan een nieuw ticket maken vanaf ${U.ts(until)}. Bedankt!`
+      ? `Ruil afgerond door ${name}: ${U.num(q.amfetamine)} amfetamine + ${q.coke_bladeren ? `${U.num(q.coke_bladeren)} coke bladeren + ` : ''}${q.lidocaine ? `${U.num(q.lidocaine)} lidocaïne + ` : ''}${q.ammoniak ? `${U.num(q.ammoniak)} ammoniak + ` : ''}${AM.eur(q.wit_geld)} wit${q.zwart_geld ? ` + ${AM.eur(q.zwart_geld)} zwart` : ''} ontvangen → ${U.num(q.mythisch_klant)} mythische geleverd. Je kan een nieuw ticket maken vanaf ${U.ts(until)}. Bedankt!`
       : `Ticket afgerond door ${name}. Bedankt!`, ts));
   }
   function seedAmfi(st) {
@@ -283,6 +283,8 @@
         if (!state.tickets || !state.settings.amfi || !state.settings.amfi.winkels) seedAmfi(state);
         // amfi = vaste ruil (sinds 04/11/2026): oude demo-tickets (zelf/wij) opnieuw aanmaken
         if (!state.settings.amfi.ruil) seedAmfi(state);
+        // recepten (sinds 02/12/2026): oude demo-instellingen opkuisen (A.settings vult de standaardwaarden aan)
+        if (state.settings.amfi.ruil_groot) { delete state.settings.amfi.ruil_groot; state.settings.amfi.ruil = AM.settings(state.settings.amfi).ruil; }
         if (!state.amfiInkoop) state.amfiInkoop = [];
         persist();
         return;
@@ -315,7 +317,7 @@
     async createProfile(name) {
       await latency();
       name = String(name || '').trim();
-      if (state.users.length >= R.MAX_USERS) throw E('LOODS_VOL');
+      if (L.ledenAantal(state.users) >= R.MAX_USERS) throw E('LOODS_VOL');   // gangpot telt niet mee
       if (!name) throw E('ONGELDIGE_NAAM');
       if (state.users.some(u => u.name.toLowerCase() === name.toLowerCase())) throw E('NAAM_BESTAAT_AL');
       const first = !state.users.some(u => !L.isGangpot(u));
@@ -517,15 +519,16 @@
     // ---- amfi loods: tickets (later: tabellen amfi_tickets + amfi_messages, RPC's per actie) ----
     // actor = { userId, name, boss } — boss = Boss menu ontgrendeld (mag alles wat een medewerker mag)
     // altijd exact de ruil uit de instellingen; max 1 open ticket; cooldown na je vorige afgeronde ticket
-    async createAmfiTicket(userId, { opmerking, niveau = 'ruil' }) {
+    async createAmfiTicket(userId, { opmerking, variant, aantal }) {
       await latency();
       const u = userById(userId);
       if (!App.hasAccess(u, 'amfi')) throw E('GEEN_TOEGANG');
-      if (!AM.niveausVoor(u).some(n => n.key === niveau)) throw E('AMFI_RANG_TE_LAAG');
+      if (!AM.VARIANTEN[variant]) throw E('ONGELDIGE_LEVERING');
+      if (!AM.matenVoor(u).some(m => m.aantal === aantal)) throw E('AMFI_RANG_TE_LAAG');
       // de gangpot (Boss die als gangpot werkt): onbeperkt tickets, geen cooldown
       if (!L.isGangpot(u) && state.tickets.some(t => t.user_id === u.id && AM.OPEN(t.status))) throw E('AL_OPEN_TICKET');
       if (!L.isGangpot(u) && AM.cooldownUntil(state.tickets, u.id, state.settings.amfi)) throw E('AMFI_COOLDOWN');
-      const t = newTicket(state, u, String(opmerking || '').trim().slice(0, 300), iso(Date.now()), niveau);
+      const t = newTicket(state, u, String(opmerking || '').trim().slice(0, 300), iso(Date.now()), variant, aantal);
       commit(); return t;
     },
     async ticketMessage(ticketId, actor, text) {
@@ -588,9 +591,9 @@
       commit();
     },
     // ruil + winkels/prijzen (prijs leeg = geen prijs; inkoop = winkel toegelaten voor de inkoopregistratie)
-    async bossSetAmfiSettings({ ruil, ruil_groot, winkels }) {
+    async bossSetAmfiSettings({ ruil, recepten, winkels }) {
       await latency();
-      state.settings.amfi = { ...state.settings.amfi, ...AM.cleanSettings({ ruil, ruil_groot, winkels }) };
+      state.settings.amfi = { ...state.settings.amfi, ...AM.cleanSettings({ ruil, recepten, winkels }) };
       commit();
     },
     // inkoop voor de loods (boss): enkel producten uit toegelaten winkels, prijs uit de instellingen
@@ -686,7 +689,7 @@
     async bossCreateProfile({ name, rank, access, amfi_staff }) {
       await latency();
       name = String(name || '').trim();
-      if (state.users.length >= R.MAX_USERS) throw E('LOODS_VOL');
+      if (L.ledenAantal(state.users) >= R.MAX_USERS) throw E('LOODS_VOL');   // gangpot telt niet mee
       if (!name) throw E('ONGELDIGE_NAAM');
       if (state.users.some(u => u.name.toLowerCase() === name.toLowerCase())) throw E('NAAM_BESTAAT_AL');
       if (rank && !App.RANKS.some(r => r.id === rank)) throw E('ONGELDIGE_RANG');

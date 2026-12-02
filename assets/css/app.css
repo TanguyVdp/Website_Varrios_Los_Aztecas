@@ -1351,7 +1351,19 @@ button.chk:hover { border-color: var(--accent, var(--sky)); }
 .fin-check input { width: 17px; height: 17px; accent-color: var(--lime); flex-shrink: 0; }
 .fin-check:has(input:checked) { border-color: rgba(166,242,77,.4); background: var(--lime-soft); }
 .fin-check em { font-style: normal; color: var(--muted); }
+/* nieuw amfi-ticket: keuzekaarten (recept, coke bladeren) */
+.tk-opts { display: grid; gap: 8px; }
+@media (min-width: 560px) { .tk-opts.two { grid-template-columns: 1fr 1fr; } }
+.tk-opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); cursor: pointer; text-transform: none; letter-spacing: 0; }
+.tk-opt input { margin-top: 2px; width: 16px; height: 16px; accent-color: var(--sky); flex-shrink: 0; }
+.tk-opt > span { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; color: var(--text); font-weight: 400; }
+.tk-opt em { font-style: normal; font-weight: 600; color: var(--sky); }
+.tk-opt small { font-size: 12px; color: var(--dim); line-height: 1.35; }
+.tk-opt:has(input:checked) { border-color: rgba(111,183,255,.45); background: var(--sky-soft); }
 .ruil-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.rec-block { display: grid; gap: 6px; }
+.rec-table th, .rec-table td { padding: 6px 8px; }
+.rec-table input { min-width: 84px; padding: 6px 8px; text-align: right; }
 .amfi-boss .table th, .amfi-boss .table td { padding-left: 12px; padding-right: 12px; }
 .ruil-grid .field em { display: block; font-style: normal; font-weight: 400; color: var(--dim); text-transform: none; letter-spacing: 0; }
 .shop-card .prod-head, .shop-card .prod-row { grid-template-columns: minmax(0, 1.6fr) minmax(0, .9fr) 64px 30px; }
