@@ -151,12 +151,14 @@
   }
 
   function overview({ state, snap, me }) {
+    // huurders: zolang de huur loopt of er nog tegoed is
     const rows = [...state.users]
       .map(u => snap.perUser.get(u.id))
+      .filter(p => p && (!L.isHuurder(p.user) || L.huurLoopt(p.user) || p.tegoed > 0))
       .sort((a, b) => b.tegoed - a.tegoed)
       .map(p => `
         <tr class="${p.user.id === me.id ? 'me' : ''}">
-          <td><div class="who-cell">${C.avatar(p.user, 24)}<span>${U.esc(p.user.name)}</span>${p.gangpot ? C.pill('gedeeld', 'warn') : ''}</div></td>
+          <td><div class="who-cell">${C.avatar(p.user, 24)}<span>${U.esc(p.user.name)}</span>${p.gangpot ? C.pill('gedeeld', 'warn') : ''}${L.isHuurder(p.user) ? C.pill(L.huurLoopt(p.user) ? 'huurt tot ' + U.date(p.user.huur_tot) : 'huur voorbij', L.huurLoopt(p.user) ? 'lime' : 'muted') : ''}</div></td>
           <td class="num">${U.num(p.user.total_ingelegd)}</td>
           <td class="num"><div class="num-meter"><span class="${p.level}">${U.num(p.momInleg)}</span>${p.gangpot ? '' : C.meter(p.ratio, p.level)}</div></td>
           <td class="num">${U.num(p.zakjes)}</td>
@@ -186,12 +188,14 @@
   };
 
   function feed({ state, me }) {
-    const all = [...state.log].sort((a, b) => new Date(b.ts) - new Date(a.ts));
+    // huurder: enkel de eigen registraties
+    const huurder = L.isHuurder(me);
+    const all = [...state.log].filter(e => !huurder || e.user_id === me.id).sort((a, b) => new Date(b.ts) - new Date(a.ts));
     const filtered = all.filter(e => ui.feed === 'all' || (ui.feed === 'mine' ? e.user_id === me.id : e.type === ui.feed));
     const shown = filtered.slice(0, ui.feedLimit);
     return `
       <section class="card">
-        ${C.cardHead('Logboek', 'list', `<span class="muted small mono">${U.num(state.log.length)} registraties</span>`)}
+        ${C.cardHead(huurder ? 'Jouw logboek' : 'Logboek', 'list', `<span class="muted small mono">${U.num(all.length)} registraties</span>`)}
         ${C.seg('feed', [{ value: 'all', label: 'Alles' }, { value: 'inleg', label: 'Inleg' }, { value: 'ophalen', label: 'Ophalen' }, { value: 'mine', label: 'Van mij' }], ui.feed)}
         <div class="feed">${shown.map(App.loodsFeedItem).join('') || C.empty('Nog geen registraties.')}</div>
         ${filtered.length > shown.length ? `<button class="btn ghost block" data-more>Meer tonen (${filtered.length - shown.length})</button>` : ''}
@@ -204,7 +208,7 @@
         <div class="grid-hero">${hero(ctx)}${queueStatus(ctx)}</div>
         ${kpis(ctx)}
         <div class="grid-2">${actionPanel(ctx)}${queueList(ctx)}</div>
-        ${overview(ctx)}
+        ${L.isHuurder(ctx.me) ? '' : overview(ctx)}
         ${feed(ctx)}
         <p class="footnote">Elke inleg en elke opname wordt met naam en tijdstip vastgelegd en is voor iedereen zichtbaar. Je logt in met Discord, dus niemand anders kan onder jouw naam registreren.</p>`;
     },

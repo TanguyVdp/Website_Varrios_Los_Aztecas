@@ -11,8 +11,14 @@
   const L = {};
 
   L.isGangpot = u => !!u && typeof u.name === 'string' && u.name.trim().toLowerCase() === R.GANGPOT_NAME;
-  // aantal leden voor de limiet van R.MAX_USERS: het gedeelde gangpot-profiel telt niet mee
-  L.ledenAantal = users => (users || []).filter(u => !L.isGangpot(u)).length;
+  // huurder = huurt (huurde) enkel de Wiet loods via Discord (supabase/update-v2-wiet-huur.sql); geen lid van de gang
+  L.isHuurder = u => !!u && !!u.huurder;
+  L.huurLoopt = u => L.isHuurder(u) && !!u.huur_tot && new Date(u.huur_tot).getTime() > Date.now();
+  // de echte leden: zonder het gedeelde gangpot-profiel en zonder huurders
+  L.isLid = u => !!u && !L.isGangpot(u) && !L.isHuurder(u);
+  L.leden = users => (users || []).filter(L.isLid);
+  // aantal leden voor de limiet van R.MAX_USERS: gangpot en huurders tellen niet mee
+  L.ledenAantal = users => L.leden(users).length;
 
   // legacy_zakjes ligt vast aan de oude ratio; alles daarboven telt aan de huidige
   L.zakjesForTotal = (legacyZakjes, totalIngelegd) => {

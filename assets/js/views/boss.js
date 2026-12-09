@@ -75,7 +75,9 @@
         document.body.classList.remove('is-dragging');
         const ids = [...body.children].map(r => r.dataset.row);
         if (ids.join() === before) return;
-        try { await App.store.bossSetOrder(ids); C.toast('Volgorde opgeslagen'); } catch (ex) { C.toast(U.friendlyError(ex), 'error'); App.rerender(); }
+        // huurders van de Wiet loods staan niet in deze tabel → achteraan
+        const huur = App.store.state.users.filter(L.isHuurder).map(u => u.id).filter(id => !ids.includes(id));
+        try { await App.store.bossSetOrder([...ids, ...huur]); C.toast('Volgorde opgeslagen'); } catch (ex) { C.toast(U.friendlyError(ex), 'error'); App.rerender(); }
       };
       document.addEventListener('pointermove', move, { passive: false });
       document.addEventListener('pointerup', up);
@@ -253,8 +255,29 @@
   }
 
   // ---------- ledenlijst: profielen, toegang, volgorde ----------
+  // huurders van de Wiet loods (sleutel via Discord): apart, tellen niet mee als lid
+  function huurdersCard(state) {
+    const huur = state.users.filter(L.isHuurder)
+      .sort((a, b) => (L.huurLoopt(b) - L.huurLoopt(a)) || String(b.huur_tot || '').localeCompare(String(a.huur_tot || '')));
+    if (!huur.length) return '';
+    return `
+      <section class="card flush">
+        ${C.cardHead('Huurders Wiet loods', 'leaf', `<span class="muted small mono">${huur.filter(L.huurLoopt).length} actief</span>`, 'lime')}
+        <p class="muted small card-pad">Sleutel geven, verlengen of intrekken gebeurt in <b>Discord</b> (kanaal wiet loods verhuur). Een huurder ziet enkel de Wiet loods en telt niet mee in de ${R.MAX_USERS} leden. Na de einddatum kan die niet meer inloggen.</p>
+        <div class="table-wrap"><table class="table boss-table">
+          <thead><tr><th>Huurder</th><th>Huur</th><th></th></tr></thead>
+          <tbody>${huur.map(u => `<tr>
+            <td><div class="who-cell">${C.avatar(u, 28)}<div class="who-name"><b>${U.esc(u.name)}</b></div></div></td>
+            <td>${L.huurLoopt(u) ? `<span class="rpill" style="--accent:var(--lime)">${I('clock', 11)}tot ${U.esc(App.huurTot(u))}</span>`
+              : `<span class="rpill" style="--accent:var(--muted)">${I('lock', 11)}voorbij sinds ${U.esc(App.huurTot(u))}</span>`}</td>
+            <td class="num"><button class="btn ghost sm" data-profile-edit="${u.id}" title="Beheren">${I('gear', 13)}<span class="btn-label">Beheren</span></button></td>
+          </tr>`).join('')}</tbody>
+        </table></div>
+      </section>`;
+  }
+
   function sLeden({ state }) {
-    const users = [...state.users].sort((a, b) => a.sort_order - b.sort_order);
+    const users = [...state.users].filter(u => !L.isHuurder(u)).sort((a, b) => a.sort_order - b.sort_order);
     const vrij = users.filter(u => !u.pin && !L.isGangpot(u)).length;
     const aantal = L.ledenAantal(users);   // gangpot telt niet mee
     return `
@@ -277,7 +300,8 @@
             <td class="num"><button class="btn ghost sm" data-profile-edit="${u.id}" title="Beheren">${I('gear', 13)}<span class="btn-label">Beheren</span></button></td>
           </tr>`; }).join('')}</tbody>
         </table></div>
-      </section>`;
+      </section>
+      ${huurdersCard(state)}`;
   }
 
   const rankBtn = (r, cur) => `<button type="button" class="reason rank-opt ${r.lead || r.gold ? 'lead' : ''} ${cur === r.id ? 'on' : ''}" data-rank="${r.id}">${I(r.icon, 14)}${r.label}</button>`;
@@ -419,7 +443,7 @@
   function sAmfi(ctx) {
     const { state } = ctx;
     const s = AM.settings(state.settings.amfi);
-    const leden = state.users.filter(u => !L.isGangpot(u)).sort((a, b) => a.sort_order - b.sort_order);
+    const leden = state.users.filter(L.isLid).sort((a, b) => a.sort_order - b.sort_order);
     const ov = AM.overzicht(state.tickets, state.amfiInkoop), t = ov.tot;
     const voorraad = AM.voorraad(state.amfiInkoop);
     const inkoop = AM.open(state.amfiInkoop).sort((a, b) => new Date(b.ts) - new Date(a.ts));
@@ -539,7 +563,7 @@
 
   // wie heeft een recht (vinkje of via Boss menu / eigenaar) — voor de kaart bij Opslag
   function whoHasCard(state, key, title, tone, icon) {
-    const leden = state.users.filter(u => !L.isGangpot(u) && App.hasAccess(u, key)).sort((a, b) => a.sort_order - b.sort_order);
+    const leden = state.users.filter(u => L.isLid(u) && App.hasAccess(u, key)).sort((a, b) => a.sort_order - b.sort_order);
     return `
         <section class="card">
           ${C.cardHead(title, icon, `<a class="link-more" style="color:var(--violet)" href="#/boss/leden">Ledenlijst ${I('arrowRight', 13)}</a>`)}
@@ -659,7 +683,7 @@
   const signName = u => { const r = App.RANKS.find(x => x.id === u.rank); return r ? `${r.label} ${u.name}` : u.name; };
   // keuzelijst "Geplaatst door" (standaard jijzelf); id = 'nt-door' of 'ev-door'
   function doorField({ state, me }, id, hint) {
-    const leden = state.users.filter(u => !L.isGangpot(u)).sort((a, b) => a.sort_order - b.sort_order);
+    const leden = state.users.filter(L.isLid).sort((a, b) => a.sort_order - b.sort_order);
     if (!ui2.door || !leden.some(u => u.id === ui2.door)) ui2.door = me ? me.id : (leden[0] && leden[0].id);
     return `<label class="field"><span>Geplaatst door</span>
       <select class="input select" id="${id}">${leden.map(u => `<option value="${u.id}" ${u.id === ui2.door ? 'selected' : ''}>${U.esc(signName(u))}${me && u.id === me.id ? ' (jij)' : ''}</option>`).join('')}</select>
@@ -986,7 +1010,7 @@
         // aanpassen: wie, aantal (0 mag), prijs per stuk, opmerking
         root.querySelectorAll('[data-ink-edit]').forEach(b => b.addEventListener('click', () => {
           const i = ctx.state.amfiInkoop.find(x => x.id === b.dataset.inkEdit); if (!i) return;
-          const opts = [...ctx.state.users].filter(u => !L.isGangpot(u)).sort((a, z) => a.sort_order - z.sort_order).concat(ctx.state.users.filter(L.isGangpot));
+          const opts = [...ctx.state.users].filter(L.isLid).sort((a, z) => a.sort_order - z.sort_order).concat(ctx.state.users.filter(L.isGangpot));
           C.modal.open(`
             <div class="af-head"><span class="af-ic" style="--accent:var(--sky)">${I('pencil', 18)}</span><div><h3>Inkoop aanpassen</h3><p class="muted small">${U.esc(i.product)} · ${U.esc(i.winkel)} · ${U.ts(i.ts)}</p></div></div>
             <form class="stack" id="ie-form" autocomplete="off">

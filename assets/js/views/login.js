@@ -37,6 +37,19 @@
         ${App.discordButton()}
         <p class="dim small">Nog geen toegang? De Boss koppelt je Discord aan je profiel.</p>
       </div></div>`;
+    // huurder van de Wiet loods: de huur is voorbij
+    if (a.huurVerlopen) return `
+      <div class="auth"><div class="auth-card">
+        ${head({})}
+        <span class="lock-ic" style="margin:0 auto 4px">${I('lock', 26)}</span>
+        <h2>Je huur is afgelopen</h2>
+        <p class="muted">Je huurde de <b>Wiet loods</b>${a.discordName ? ` (als <b>${U.esc(a.discordName)}</b>)` : ''}, maar die periode is voorbij — je sleutel is ingetrokken.
+          Wil je verlengen? Spreek de leiding van Varrios Los Aztecas aan.</p>
+        <div class="row-2">
+          <button class="btn ghost" onclick="location.reload()">${I('refresh', 14)} Opnieuw proberen</button>
+          <button class="btn ghost" data-signout>${I('logout', 14)} Uitloggen</button>
+        </div>
+      </div></div>`;
     return `
       <div class="auth"><div class="auth-card">
         ${head(ctx)}
