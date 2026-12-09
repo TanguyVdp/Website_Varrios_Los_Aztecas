@@ -113,6 +113,7 @@ body.is-auth .view { max-width: none; padding: 0; }
 .sb-brand b { display: block; font-size: 15px; letter-spacing: -0.01em; }
 .sb-brand span { display: block; font-size: 11px; color: var(--muted); }
 .sb-group { display: flex; flex-direction: column; gap: 2px; padding-top: 12px; }
+.sb-huur { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 10px 0; line-height: 1.4; }
 .sb-label { display: flex; align-items: center; gap: 8px; padding: 0 10px 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--dim); }
 .soon { font-size: 9px; letter-spacing: .04em; color: var(--violet); background: var(--violet-soft); padding: 1px 6px; border-radius: 99px; text-transform: none; }
 .sb-link {

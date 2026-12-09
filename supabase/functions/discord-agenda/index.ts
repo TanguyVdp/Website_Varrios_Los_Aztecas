@@ -15,6 +15,8 @@
 // en de Boss-knoppen Goedkeuren/Afkeuren. absenceMessage() is ook een kopie uit agenda-bot.mjs.
 // Loods-missies: knoppen Handelaar/Skylift/Terrorbite (fn_loods_missie) en Reset base (code = secret LOODS_RESET_CODE).
 // loodsMessage() is ook een kopie uit agenda-bot.mjs.
+// Wiet loods verhuur: knoppen Sleutel geven / Verlengen / Sleutel intrekken (enkel Lead/Boss) → fn_huur_start/verleng/stop.
+// huurPanel() en huurLog() zijn ook kopieën uit agenda-bot.mjs.
 // ============================================================
 import nacl from "npm:tweetnacl@1.0.3";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -199,6 +201,15 @@ const AFW_FOUT: Record<string, string> = {
 };
 
 // ---------- loods-missies (kopie uit .github/scripts/agenda-bot.mjs — hou ze gelijk) ----------
+const HUUR_FOUT: Record<string, string> = {
+  AL_ACTIEF: "Die persoon heeft al een sleutel — gebruik **Verlengen**.",
+  NAAM_BESTAAT_AL: "Die naam bestaat al op de site — kies een andere naam.",
+  ONGELDIGE_NAAM: "De naam moet 2 tot 24 tekens lang zijn.",
+  ONGELDIGE_DAGEN: "Aantal dagen: een getal van 1 tot 90.",
+  ONGELDIG_DISCORD_ID: "Ongeldige Discord-gebruiker.",
+  HUUR_NIET_GEVONDEN: "Deze huur bestaat niet meer (of is al gestopt).",
+  "does not exist": "De database is nog niet bijgewerkt: voer eerst supabase/update-v2-wiet-huur.sql uit.",
+};
 const LOODS_MISSIES = [
   { id: "handelaar",  label: "Loods handelaar",  kort: "Handelaar",  base: 600, geld: 30000, emoji: "🤝" },
   { id: "skylift",    label: "Loods skylift",    kort: "Skylift",    base: 400, geld: 20000, emoji: "🚁" },
@@ -260,6 +271,78 @@ function loodsMessage(datum: string, missies: any[], base: number, open = true, 
   };
 }
 
+// ---------- wiet loods verhuur (kopie van agenda-bot.mjs) ----------
+const unix = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
+// deno-lint-ignore no-explicit-any
+function huurPanel(actief: any[], nu = Date.now()) {
+  const lijst = [...actief].sort((a, b) => new Date(a.tot).getTime() - new Date(b.tot).getTime());
+  const regels = lijst.map((h) => {
+    const t = unix(h.tot), bijna = new Date(h.tot).getTime() - nu < 24 * 3600000;
+    return `${bijna ? "⚠️" : "🔑"} **${h.naam}** · <@${h.discord_id}>${h.was_lid ? " · lid" : ""}\n` +
+      `-# tot <t:${t}:f> · <t:${t}:R>${h.opmerking ? ` · 📝 ${h.opmerking}` : ""}`;
+  });
+  return {
+    allowed_mentions: { parse: [] },
+    embeds: [{
+      title: "🔑 Wiet loods verhuur",
+      url: `${SITE_URL}#/loods`,
+      color: 0x9be15d,
+      description: [
+        `**Huurt nu de wiet loods (${lijst.length})**`,
+        regels.length ? regels.join("\n") : "_Niemand huurt nu de wiet loods._",
+        "",
+        "**Zo werkt het**",
+        "🔑 **Sleutel geven** → kies de persoon, vul de naam op de site en het aantal dagen in (standaard 7).",
+        "💻 De huurder logt in op de site met Discord en ziet **enkel de Wiet loods** (geen klanten of andere afdelingen).",
+        "⏰ Na de einddatum wordt de sleutel vanzelf ingetrokken en wordt de leiding hier getagd. ⚠️ = loopt af binnen 24u.",
+      ].join("\n").slice(0, 4000),
+      footer: { text: "Enkel Lead (of wie het Boss menu heeft) kan deze knoppen gebruiken" },
+    }],
+    components: [{
+      type: 1,
+      components: [
+        { type: 2, style: 3, label: "Sleutel geven", emoji: { name: "🔑" }, custom_id: "huur:nieuw" },
+        { type: 2, style: 1, label: "Verlengen", emoji: { name: "⏩" }, custom_id: "huur:verleng", disabled: !lijst.length },
+        { type: 2, style: 4, label: "Sleutel intrekken", emoji: { name: "🛑" }, custom_id: "huur:stop", disabled: !lijst.length },
+        { type: 2, style: 5, label: "Wiet loods", url: `${SITE_URL}#/loods` },
+      ],
+    }],
+  };
+}
+// deno-lint-ignore no-explicit-any
+const isHuurPanel = (m: any, botId: string) => m.author && m.author.id === botId &&
+  // deno-lint-ignore no-explicit-any
+  (m.components || []).some((r: any) => (r.components || []).some((c: any) => c.custom_id === "huur:nieuw"));
+// logbericht in het kanaal: start / verleng / stop / af (afgelopen)
+// deno-lint-ignore no-explicit-any
+function huurLog(soort: string, h: any, door?: string) {
+  const t = unix(h.tot);
+  const S: Record<string, { titel: string; kleur: number }> = {
+    start: { titel: `🔑 Sleutel gegeven — ${h.naam}`, kleur: 0x9be15d },
+    verleng: { titel: `⏩ Huur verlengd — ${h.naam}`, kleur: 0x6fb7ff },
+    stop: { titel: `🛑 Sleutel ingetrokken — ${h.naam}`, kleur: 0xef4444 },
+    af: { titel: `⏰ Huur afgelopen — ${h.naam}`, kleur: 0xf0b24e },
+  };
+  const s = S[soort] || S.start;
+  const lines = [`**Huurder:** <@${h.discord_id}>${h.was_lid ? " (lid)" : ""}`];
+  if (soort === "start") {
+    lines.push(`**Van:** <t:${unix(h.van)}:f>`, `**Tot:** <t:${t}:f> (<t:${t}:R>)`);
+    if (h.opmerking) lines.push(`**Opmerking:** ${h.opmerking}`);
+    lines.push("", h.was_lid ? "Heeft al een profiel: de Wiet loods staat open tot de einddatum." : `Logt in op ${SITE_URL} met Discord en ziet enkel de Wiet loods.`);
+  }
+  if (soort === "verleng") lines.push(`**Nieuwe einddatum:** <t:${t}:f> (<t:${t}:R>)`);
+  if (soort === "stop") lines.push(`**Huur liep tot:** <t:${t}:f>`, "", h.was_lid ? "Toegang tot de Wiet loods staat terug zoals voor de huur." : "Kan niet meer op de site.");
+  if (soort === "af") {
+    lines.push(`**Huur:** <t:${unix(h.van)}:d> → <t:${t}:f>`, "",
+      h.was_lid ? "Toegang tot de Wiet loods staat terug zoals voor de huur." : "Sleutel ingetrokken: kan niet meer op de site.",
+      "Nog zakjes klaar of tegoed? Ophalen namens de huurder kan via **Boss menu → Wiet loods**.");
+  }
+  return {
+    allowed_mentions: { parse: [] },
+    embeds: [{ title: s.titel, color: s.kleur, description: lines.join("\n"), ...(door ? { footer: { text: `door ${door}` } } : {}) }],
+  };
+}
+
 // ---------- hulp ----------
 const hex =(s: string) => new Uint8Array((s.match(/.{1,2}/g) ?? []).map((b) => parseInt(b, 16)));
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -273,10 +356,11 @@ async function loadForEvent(eventId: string) {
     sb.from("events").select("*").eq("id", eventId).maybeSingle(),
     sb.from("event_rsvps").select("*").eq("event_id", eventId),
     // alle profielen (behalve gangpot), ook wie nog nooit ingelogd heeft — zelfde lijst als in agenda-bot.mjs
-    sb.from("users").select("id,name,sort_order").order("sort_order"),
+    sb.from("users").select("*").order("sort_order"),
     sb.from("absences").select("user_id,van,tot,reden,toelichting,status").neq("status", "afgekeurd"),
   ]);
-  const members = (users ?? []).filter((u) => u.name.trim().toLowerCase() !== "gangpot");
+  // huurders van de wiet loods zijn geen leden
+  const members = (users ?? []).filter((u) => u.name.trim().toLowerCase() !== "gangpot" && !u.huurder);
   // + automatisch afwezig voor wie die dag afwezigheid meldde en nog niet antwoordde
   return { ev, rsvps: ev ? metAfwezig([ev], rsvps ?? [], members, absences ?? []) : (rsvps ?? []), members };
 }
@@ -415,8 +499,128 @@ Deno.serve(async (req) => {
     return ephemeral("Onbekende actie.");
   }
 
-  const { data: user } = await sb.from("users").select("id,name,perm_boss,is_owner,rank").eq("discord_id", discordId).limit(1).maybeSingle();
+  const { data: user } = await sb.from("users").select("*").eq("discord_id", discordId).limit(1).maybeSingle();
   if (!user) return ephemeral("Je Discord is nog niet gekoppeld aan een profiel op de site. Vraag de Boss om je Discord-ID in te stellen (Boss menu → Ledenlijst).");
+  if (user.huurder) return ephemeral("Je huurt enkel de Wiet loods — de rest van de gang (agenda, afwezigheid, …) is enkel voor leden.");
+
+  // ---------- wiet loods verhuur (enkel Lead / Boss) ----------
+  // custom_id: huur:nieuw (knop → wie?) · huur:wie (gebruiker kiezen → venster) · huur:form:<discord-id> (venster)
+  //            huur:verleng (knop → keuzelijst) · huur:vkies (keuzelijst → venster) · huur:vform:<huur-id> (venster)
+  //            huur:stop (knop → keuzelijst) · huur:skies (keuzelijst → bevestigen) · huur:sok:<huur-id> / huur:sneen (knoppen)
+  if (kind === "huur") {
+    const sub = eventId;
+    const lead = LEAD[LEAD_MIGRATE[user.rank] || user.rank];
+    if (!lead && !user.is_owner && !user.perm_boss) return ephemeral("Enkel **Lead** (Oprichter, Kolonel, Generaal) of wie het Boss menu heeft, kan de wiet loods verhuren.");
+    const door = `${lead || (user.is_owner ? "Eigenaar" : "Boss")} ${user.name}`;
+    // deno-lint-ignore no-explicit-any
+    const val = (id: string) => String((i.data?.components ?? []).flatMap((r: any) => r.components ?? []).find((c: any) => c.custom_id === id)?.value ?? "").trim();
+    const klaar = (content: string) => json({ type: 7, data: { content, components: [], embeds: [], allowed_mentions: { parse: [] } } });
+    // deno-lint-ignore no-explicit-any
+    const fout = (error: any) => {
+      const m = String(error?.message ?? "");
+      const code = Object.keys(HUUR_FOUT).find((k) => m.includes(k));
+      return code ? HUUR_FOUT[code] : `Er ging iets mis: ${m}`;
+    };
+    const actief = async () => (await sb.from("wiet_huur").select("*").is("beeindigd_at", null).order("tot")).data ?? [];
+    const kanaal = String(i.channel_id ?? "");
+    // logbericht in het kanaal + het overzicht opnieuw onderaan (op de achtergrond: Discord wil binnen 3s antwoord)
+    // deno-lint-ignore no-explicit-any
+    const nawerk = async (soort: string, h: any) => {
+      if (!BOT_TOKEN || !kanaal) return;
+      await discord(`/channels/${kanaal}/messages`, "POST", huurLog(soort, h, door));
+      const res = await discord(`/channels/${kanaal}/messages?limit=50`, "GET", undefined);
+      // deno-lint-ignore no-explicit-any
+      const oud = (res && res.ok ? await res.json() : []).filter((m: any) => isHuurPanel(m, String(i.application_id)));
+      await discord(`/channels/${kanaal}/messages`, "POST", huurPanel(await actief()));
+      for (const m of oud) await discord(`/channels/${kanaal}/messages/${m.id}`, "DELETE", undefined);
+    };
+    const later = async (p: Promise<unknown>) => {
+      // deno-lint-ignore no-explicit-any
+      const rt = (globalThis as any).EdgeRuntime;
+      if (rt?.waitUntil) rt.waitUntil(p.catch((e) => console.error(e)));
+      else await p.catch((e) => console.error(e));
+    };
+    const tekstVeld = (id: string, label: string, value: string, placeholder: string, required = true, max = 24, min = 1) =>
+      ({ type: 1, components: [{ type: 4, custom_id: id, label, style: 1, required, max_length: max, min_length: required ? min : 0, placeholder, ...(value ? { value } : {}) }] });
+    const datumUur = (iso: string) => new Date(iso).toLocaleString("nl-BE", { timeZone: "Europe/Brussels", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const kiesLijst = async (id: string, tekst: string, emoji: string) => {
+      const lijst = await actief();
+      if (!lijst.length) return ephemeral("Er huurt nu niemand de wiet loods.");
+      return json({ type: 4, data: { flags: 64, content: tekst, components: [{ type: 1, components: [{
+        type: 3, custom_id: id, placeholder: "Kies de huurder…",
+        options: lijst.slice(0, 25).map((h) => ({ label: String(h.naam).slice(0, 100), value: h.id, emoji: { name: emoji }, description: `tot ${datumUur(h.tot)}` })),
+      }] }] } });
+    };
+
+    // 1. Sleutel geven → wie?
+    if (sub === "nieuw") {
+      return json({ type: 4, data: { flags: 64, content: "🔑 **Sleutel geven** — wie huurt de wiet loods?", components: [{
+        type: 1, components: [{ type: 5, custom_id: "huur:wie", placeholder: "Kies de huurder…", min_values: 1, max_values: 1 }],
+      }] } });
+    }
+    // 2. persoon gekozen → venster (naam op de site, aantal dagen, opmerking)
+    if (sub === "wie") {
+      const id = String(i.data?.values?.[0] ?? "");
+      const du = i.data?.resolved?.users?.[id], gm = i.data?.resolved?.members?.[id];
+      if (!id) return klaar("Niemand gekozen.");
+      if (du?.bot) return klaar("Dat is een bot — kies een persoon.");
+      const { data: loopt } = await sb.from("wiet_huur").select("tot").eq("discord_id", id).is("beeindigd_at", null).limit(1).maybeSingle();
+      if (loopt) return klaar(`<@${id}> heeft al een sleutel tot <t:${unix(loopt.tot)}:f> — gebruik **Verlengen**.`);
+      const { data: prof } = await sb.from("users").select("*").eq("discord_id", id).limit(1).maybeSingle();
+      const lid = !!prof && !prof.huurder;
+      const naam = String(prof?.name || gm?.nick || du?.global_name || du?.username || "").slice(0, 24);
+      const velden = [];
+      if (!lid) velden.push(tekstVeld("naam", "Naam op de site", naam, "bv. Carlos M.", true, 24, 2));
+      velden.push(tekstVeld("dagen", "Aantal dagen", "7", "7 = één week", true, 2));
+      velden.push(tekstVeld("opmerking", "Opmerking (mag leeg)", "", "bv. betaald: € 250.000", false, 100));
+      return json({ type: 9, data: { custom_id: `huur:form:${id}`, title: (lid ? `Sleutel voor ${prof.name} (lid)` : "Wiet loods verhuren").slice(0, 45), components: velden } });
+    }
+    // 3. venster ingevuld → huur starten
+    if (sub === "form") {
+      const dagen = Number(val("dagen").replace(/[^\d]/g, "") || 0);
+      const { data: h, error } = await sb.rpc("fn_huur_start", { p_discord_id: arg, p_naam: val("naam"), p_dagen: dagen, p_door: door, p_opmerking: val("opmerking") || null });
+      if (error || !h) return klaar(`⚠️ ${fout(error)}\nKlik opnieuw op **Sleutel geven** om het nog eens te proberen.`);
+      await later(nawerk("start", h));
+      return klaar(`✅ <@${arg}> heeft een sleutel tot <t:${unix(h.tot)}:f> (<t:${unix(h.tot)}:R>).${h.was_lid ? "" : " Inloggen op de site gaat met Discord."}`);
+    }
+    // verlengen
+    if (sub === "verleng") return await kiesLijst("huur:vkies", "⏩ **Verlengen** — wiens huur?", "⏩");
+    if (sub === "vkies") {
+      const id = String(i.data?.values?.[0] ?? "");
+      const { data: h } = await sb.from("wiet_huur").select("*").eq("id", id).is("beeindigd_at", null).maybeSingle();
+      if (!h) return klaar("Deze huur bestaat niet meer (of is al gestopt).");
+      return json({ type: 9, data: { custom_id: `huur:vform:${id}`, title: `Verlengen — ${h.naam}`.slice(0, 45), components: [
+        tekstVeld("dagen", "Hoeveel dagen erbij?", "7", "7 = één week", true, 2),
+      ] } });
+    }
+    if (sub === "vform") {
+      const dagen = Number(val("dagen").replace(/[^\d]/g, "") || 0);
+      const { data: h, error } = await sb.rpc("fn_huur_verleng", { p_id: arg, p_dagen: dagen, p_door: door });
+      if (error || !h) return klaar(`⚠️ ${fout(error)}`);
+      await later(nawerk("verleng", h));
+      return klaar(`✅ Huur van **${h.naam}** verlengd tot <t:${unix(h.tot)}:f> (<t:${unix(h.tot)}:R>).`);
+    }
+    // sleutel intrekken (met bevestiging)
+    if (sub === "stop") return await kiesLijst("huur:skies", "🛑 **Sleutel intrekken** — van wie?", "🛑");
+    if (sub === "skies") {
+      const id = String(i.data?.values?.[0] ?? "");
+      const { data: h } = await sb.from("wiet_huur").select("*").eq("id", id).is("beeindigd_at", null).maybeSingle();
+      if (!h) return klaar("Deze huur bestaat niet meer (of is al gestopt).");
+      return json({ type: 7, data: { content: `🛑 Sleutel van **${h.naam}** nu intrekken? De huur liep nog tot <t:${unix(h.tot)}:f>.${h.was_lid ? "" : " De huurder kan dan meteen niet meer op de site."}`,
+        allowed_mentions: { parse: [] }, components: [{ type: 1, components: [
+          { type: 2, style: 4, label: "Ja, intrekken", emoji: { name: "🛑" }, custom_id: `huur:sok:${id}` },
+          { type: 2, style: 2, label: "Annuleren", custom_id: "huur:sneen" },
+        ] }] } });
+    }
+    if (sub === "sneen") return klaar("Niets gewijzigd.");
+    if (sub === "sok") {
+      const { data: h, error } = await sb.rpc("fn_huur_stop", { p_id: arg, p_door: door });
+      if (error || !h) return klaar(`⚠️ ${fout(error)}`);
+      await later(nawerk("stop", h));
+      return klaar(`🛑 Sleutel van **${h.naam}** ingetrokken.`);
+    }
+    return ephemeral("Onbekende knop.");
+  }
 
   // ---------- afwezigheid melden (#afwezigheid) ----------
   // custom_id: afw:open (knop) · afw:reden (keuzelijst) · afw:form:<reden> (venster) · afw:ok:<id> / afw:nee:<id> (Boss)

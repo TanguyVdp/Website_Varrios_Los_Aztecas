@@ -262,11 +262,11 @@ async function main() {
     sb(`events?select=*&datum=gte.${yesterday}&order=datum.asc`),
     sb('event_rsvps?select=*'),
     // alle profielen (behalve gangpot), ook wie nog nooit ingelogd heeft — zelfde lijst als in de Edge Function
-    sb('users?select=id,name,discord_id,sort_order&order=sort_order.asc'),
+    sb('users?select=*&order=sort_order.asc'),
     sb('absences?select=user_id,van,tot,reden,toelichting,status&status=neq.afgekeurd'),
     sb('agenda_discord?select=*')
   ]);
-  const members = users.filter(u => u.name.trim().toLowerCase() !== 'gangpot');
+  const members = users.filter(u => u.name.trim().toLowerCase() !== 'gangpot' && !u.huurder);   // huurders van de wiet loods zijn geen leden
   // + automatisch afwezig voor wie die dag afwezigheid meldde en nog niet antwoordde (telt ook als "geantwoord" voor de tags)
   const rsvps = metAfwezig(events, antwoorden, members, absences);
   const canRemind = await remindersReady();
@@ -604,7 +604,7 @@ async function ledenlijstBijwerken() {
   const kanaal = await ledenKanaal();
   if (!kanaal) { console.log('Geen leden-lijst-kanaal gevonden — overgeslagen.'); return; }
   const [users, emo, ik, berichten, absences] = await Promise.all([
-    sb('users?select=id,name,rank,sort_order&order=sort_order.asc'),
+    sb('users?select=*&order=sort_order.asc').then(l => l.filter(u => !u.huurder)),   // zonder huurders van de wiet loods
     rangEmojis(),
     discord('/users/@me'),
     discord(`/channels/${kanaal}/messages?limit=50`),
@@ -703,7 +703,7 @@ const isPanel = (m, botId) => m.author && m.author.id === botId &&
 async function afwezigheid() {
   const [absences, users] = await Promise.all([
     sb('absences?select=*&order=created_at.asc'),
-    sb('users?select=id,name,discord_id')
+    sb('users?select=*').then(l => l.filter(u => !u.huurder))   // zonder huurders van de wiet loods
   ]);
   const discordVan = new Map(users.map(u => [u.id, u.discord_id || null]));
   const results = await Promise.allSettled([afwKanaal(absences, discordVan), afwRollen(absences, users)]);
@@ -1026,7 +1026,136 @@ async function loodsMissies() {
   }
 }
 
-// agenda, mededelingen, amfi, leden-lijst, afwezigheid, sollicitaties en loods los van elkaar: een fout in het ene stopt het andere niet
-const results = await Promise.allSettled([main(), notices(), amfi(), ledenlijst(), afwezigheid(), sollicitaties(), loodsMissies()]);
+// ---------- wiet loods verhuur ----------
+// Kanaal DISCORD_HUUR_CHANNEL_ID (standaard 1537836804101775503): onderaan staat altijd één overzicht met wie de wiet loods
+// huurt tot wanneer + de knoppen Sleutel geven / Verlengen / Sleutel intrekken (verwerkt door de Edge Function, enkel Lead/Boss).
+// Elke run: fn_huur_verlopen() trekt de sleutels in van wie zijn einddatum voorbij is (huurder kan meteen niet meer op de site,
+// lid → toegang Wiet loods terug zoals voor de huur) en de bot zet "Huur afgelopen" in het kanaal met een tag van
+// DISCORD_HUUR_TAG_ID (standaard 1387964624401338428; rol of persoon, wordt zelf herkend). Tabel wiet_huur
+// (supabase/update-v2-wiet-huur.sql). huurPanel() en huurLog() zijn kopieën van die in de Edge Function — hou ze gelijk.
+const HUUR_KANAAL = String(process.env.DISCORD_HUUR_CHANNEL_ID || '1537836804101775503').trim();
+const HUUR_TAG = String(process.env.DISCORD_HUUR_TAG_ID || '1387964624401338428').trim();
+const unix = iso => Math.floor(new Date(iso).getTime() / 1000);
+function huurPanel(actief, nu = Date.now()) {
+  const lijst = [...actief].sort((a, b) => new Date(a.tot).getTime() - new Date(b.tot).getTime());
+  const regels = lijst.map(h => {
+    const t = unix(h.tot), bijna = new Date(h.tot).getTime() - nu < 24 * 3600000;
+    return `${bijna ? '⚠️' : '🔑'} **${h.naam}** · <@${h.discord_id}>${h.was_lid ? ' · lid' : ''}\n` +
+      `-# tot <t:${t}:f> · <t:${t}:R>${h.opmerking ? ` · 📝 ${h.opmerking}` : ''}`;
+  });
+  return {
+    allowed_mentions: { parse: [] },
+    embeds: [{
+      title: '🔑 Wiet loods verhuur',
+      url: `${SITE_URL}#/loods`,
+      color: 0x9be15d,
+      description: [
+        `**Huurt nu de wiet loods (${lijst.length})**`,
+        regels.length ? regels.join('\n') : '_Niemand huurt nu de wiet loods._',
+        '',
+        '**Zo werkt het**',
+        '🔑 **Sleutel geven** → kies de persoon, vul de naam op de site en het aantal dagen in (standaard 7).',
+        '💻 De huurder logt in op de site met Discord en ziet **enkel de Wiet loods** (geen klanten of andere afdelingen).',
+        '⏰ Na de einddatum wordt de sleutel vanzelf ingetrokken en wordt de leiding hier getagd. ⚠️ = loopt af binnen 24u.'
+      ].join('\n').slice(0, 4000),
+      footer: { text: 'Enkel Lead (of wie het Boss menu heeft) kan deze knoppen gebruiken' }
+    }],
+    components: [{
+      type: 1,
+      components: [
+        { type: 2, style: 3, label: 'Sleutel geven', emoji: { name: '🔑' }, custom_id: 'huur:nieuw' },
+        { type: 2, style: 1, label: 'Verlengen', emoji: { name: '⏩' }, custom_id: 'huur:verleng', disabled: !lijst.length },
+        { type: 2, style: 4, label: 'Sleutel intrekken', emoji: { name: '🛑' }, custom_id: 'huur:stop', disabled: !lijst.length },
+        { type: 2, style: 5, label: 'Wiet loods', url: `${SITE_URL}#/loods` }
+      ]
+    }]
+  };
+}
+const isHuurPanel = (m, botId) => m.author && m.author.id === botId &&
+  (m.components || []).some(r => (r.components || []).some(c => c.custom_id === 'huur:nieuw'));
+// logbericht in het kanaal: start / verleng / stop / af (afgelopen)
+function huurLog(soort, h, door) {
+  const t = unix(h.tot);
+  const S = {
+    start: { titel: `🔑 Sleutel gegeven — ${h.naam}`, kleur: 0x9be15d },
+    verleng: { titel: `⏩ Huur verlengd — ${h.naam}`, kleur: 0x6fb7ff },
+    stop: { titel: `🛑 Sleutel ingetrokken — ${h.naam}`, kleur: 0xef4444 },
+    af: { titel: `⏰ Huur afgelopen — ${h.naam}`, kleur: 0xf0b24e }
+  };
+  const s = S[soort] || S.start;
+  const lines = [`**Huurder:** <@${h.discord_id}>${h.was_lid ? ' (lid)' : ''}`];
+  if (soort === 'start') {
+    lines.push(`**Van:** <t:${unix(h.van)}:f>`, `**Tot:** <t:${t}:f> (<t:${t}:R>)`);
+    if (h.opmerking) lines.push(`**Opmerking:** ${h.opmerking}`);
+    lines.push('', h.was_lid ? 'Heeft al een profiel: de Wiet loods staat open tot de einddatum.' : `Logt in op ${SITE_URL} met Discord en ziet enkel de Wiet loods.`);
+  }
+  if (soort === 'verleng') lines.push(`**Nieuwe einddatum:** <t:${t}:f> (<t:${t}:R>)`);
+  if (soort === 'stop') lines.push(`**Huur liep tot:** <t:${t}:f>`, '', h.was_lid ? 'Toegang tot de Wiet loods staat terug zoals voor de huur.' : 'Kan niet meer op de site.');
+  if (soort === 'af') {
+    lines.push(`**Huur:** <t:${unix(h.van)}:d> → <t:${t}:f>`, '',
+      h.was_lid ? 'Toegang tot de Wiet loods staat terug zoals voor de huur.' : 'Sleutel ingetrokken: kan niet meer op de site.',
+      'Nog zakjes klaar of tegoed? Ophalen namens de huurder kan via **Boss menu → Wiet loods**.');
+  }
+  return {
+    allowed_mentions: { parse: [] },
+    embeds: [{ title: s.titel, color: s.kleur, description: lines.join('\n'), ...(door ? { footer: { text: `door ${door}` } } : {}) }]
+  };
+}
+const huurSig = m => JSON.stringify([m.embeds && m.embeds[0] ? m.embeds[0].description : null,
+  (m.components || []).map(r => (r.components || []).map(c => `${c.custom_id || c.url}|${!!c.disabled}`))]);
+
+async function wietHuur() {
+  if (!HUUR_KANAAL) return;
+  try { await sb('rpc/fn_huur_verlopen', { method: 'POST', body: '{}' }); }
+  catch (e) { console.log(`Wiet-huur overgeslagen — voer eerst supabase/update-v2-wiet-huur.sql uit (${e.message.slice(0, 120)})`); return; }
+  try { await wietHuurKanaal(); }
+  catch (e) {
+    if (e.status === 403 || e.status === 404) { console.log('Wiet-huur: de bot mag niet lezen/sturen in het verhuur-kanaal — geef hem daar toegang.'); return; }
+    throw e;
+  }
+}
+async function wietHuurKanaal() {
+  const [af, actief] = await Promise.all([
+    sb('wiet_huur?select=*&beeindigd_at=not.is.null&gemeld=eq.false&order=beeindigd_at.asc'),
+    sb('wiet_huur?select=*&beeindigd_at=is.null&order=tot.asc')
+  ]);
+  // afgelopen → melding met een tag van de leiding (rol of persoon)
+  if (af.length) {
+    let isRol = false;
+    try {
+      const kanaal = await discord(`/channels/${HUUR_KANAAL}`);
+      isRol = (await discord(`/guilds/${kanaal.guild_id}/roles`)).some(r => r.id === HUUR_TAG);
+    } catch (e) { console.log(`Wiet-huur: rollen niet op te halen (${e.message.slice(0, 80)}) — tag als persoon.`); }
+    const tag = isRol ? `<@&${HUUR_TAG}>` : `<@${HUUR_TAG}>`;
+    for (const h of af) {
+      await discord(`/channels/${HUUR_KANAAL}/messages`, 'POST', {
+        ...huurLog('af', h), content: `${tag} — de huur van **${h.naam}** is afgelopen.`,
+        allowed_mentions: isRol ? { roles: [HUUR_TAG] } : { users: [HUUR_TAG] }
+      });
+      await sbUpdate('wiet_huur', `id=eq.${h.id}`, { gemeld: true });
+      console.log(`Wiet-huur afgelopen en gemeld: ${h.naam}`);
+    }
+  }
+  // overzicht altijd ONDERAAN: staat er iets onder, dan opnieuw posten; anders enkel bijwerken als het veranderde
+  const msg = huurPanel(actief);
+  const [ik, berichten] = await Promise.all([discord('/users/@me'), discord(`/channels/${HUUR_KANAAL}/messages?limit=50`)]);
+  const panels = berichten.filter(m => isHuurPanel(m, ik.id));   // nieuwste eerst
+  const onderaan = berichten.length && isHuurPanel(berichten[0], ik.id);
+  if (onderaan) {
+    if (huurSig(berichten[0]) !== huurSig(msg)) {
+      await discord(`/channels/${HUUR_KANAAL}/messages/${berichten[0].id}`, 'PATCH', msg);
+      console.log('Wiet-huur: overzicht bijgewerkt.');
+    }
+  } else {
+    await discord(`/channels/${HUUR_KANAAL}/messages`, 'POST', msg);
+    console.log('Wiet-huur: overzicht (opnieuw) onderaan geplaatst.');
+  }
+  for (const p of onderaan ? panels.slice(1) : panels) {
+    try { await discord(`/channels/${HUUR_KANAAL}/messages/${p.id}`, 'DELETE'); } catch (e) { if (e.status !== 404) throw e; }
+  }
+}
+
+// agenda, mededelingen, amfi, leden-lijst, afwezigheid, sollicitaties, loods en verhuur los van elkaar: een fout in het ene stopt het andere niet
+const results = await Promise.allSettled([main(), notices(), amfi(), ledenlijst(), afwezigheid(), sollicitaties(), loodsMissies(), wietHuur()]);
 results.forEach(r => { if (r.status === 'rejected') console.error(r.reason); });
 if (results.some(r => r.status === 'rejected')) process.exit(1);

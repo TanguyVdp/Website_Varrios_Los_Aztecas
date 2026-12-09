@@ -29,9 +29,13 @@
   App.go = path => { location.hash = '#/' + path; };
 
   const route = () => {
+    // huurder van de Wiet loods: enkel de Loods-pagina (geen lobby, klanten of andere afdelingen)
+    if (App.me && L.isHuurder(App.me)) return ['loods'];
     const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
     return parts.length && PAGES[parts[0]] ? parts : ['lobby'];
   };
+  const huurTot = u => u && u.huur_tot ? U.ts(u.huur_tot) : '—';
+  App.huurTot = huurTot;
 
   // amfi-link: nieuwe berichten in je tickets (roze) gaan voor, anders voor medewerkers de wachtrij (blauw)
   function amfiBadge(state, me) {
@@ -45,7 +49,13 @@
     const { me, mine, state } = ctx;
     const link = (path, label, icon, tone, extra = '') =>
       `<a class="sb-link ${page.nav === path ? 'on' : ''}" href="#/${path}" style="--accent:var(--${tone})">${I(icon, 16)}<span>${label}</span>${extra}</a>`;
-    const modules = App.visibleModules(me).map(m => `
+    const huurder = L.isHuurder(me);
+    const modules = huurder ? `
+      <div class="sb-group">
+        <div class="sb-label"><i class="sb-dot" style="--accent:var(--lime)"></i>Wiet loods<span class="soon">huur</span></div>
+        ${link('loods', 'Loods', 'warehouse', 'lime')}
+        <p class="sb-huur dim small">${I('clock', 12)} Je huur ${L.huurLoopt(me) ? 'loopt' : 'liep'} tot <b class="mono">${huurTot(me)}</b></p>
+      </div>` : App.visibleModules(me).map(m => `
       <div class="sb-group">
         <div class="sb-label"><i class="sb-dot" style="--accent:var(--${m.tone})"></i>${m.name}${m.soon ? '<span class="soon">binnenkort</span>' : m.onderhoud ? '<span class="soon">onderhoud</span>' : ''}${m.access && !App.hasAccess(me, m.access) ? `<span class="sb-lock" title="Geen toegang">${I('lock', 11)}</span>` : ''}</div>
         ${m.routes.map(r => link(r.path, r.label, r.icon, m.tone, r.path === 'klanten' ? `<span class="sb-count mono">${state.customers.length}</span>`
@@ -53,7 +63,7 @@
       </div>`).join('');
     return `
       <a class="sb-brand" href="#/lobby"><img src="assets/img/logo.png" alt="Varrios Los Aztecas" class="brand-logo"><div><b>Varrios</b><span>Los Aztecas · gangportaal</span></div></a>
-      <div class="sb-group">${link('lobby', 'Lobby', 'home', 'gold')}</div>
+      ${huurder ? '' : `<div class="sb-group">${link('lobby', 'Lobby', 'home', 'gold')}</div>`}
       ${modules}
       ${App.can('boss') ? `<div class="sb-group"><div class="sb-label">Beheer</div>${link('boss', 'Boss menu', 'shield', 'violet')}</div>` : ''}
       <div class="sb-spacer"></div>
@@ -73,7 +83,8 @@
       <div class="tb-left">
         <a href="#/lobby" class="tb-logo-link" aria-label="Naar de lobby"><img src="assets/img/logo.png" alt="" class="brand-logo tb-logo"></a>
         <div>
-          ${mod ? `<a class="tb-crumb" href="#/lobby" style="--accent:var(--${mod.tone})">Lobby ${I('chevronRight', 11)} <span>${mod.name}</span></a>` : ''}
+          ${mod && L.isHuurder(ctx.me) ? `<span class="tb-crumb" style="--accent:var(--${mod.tone})"><span>${mod.name}</span> · huur tot ${huurTot(ctx.me)}</span>`
+            : mod ? `<a class="tb-crumb" href="#/lobby" style="--accent:var(--${mod.tone})">Lobby ${I('chevronRight', 11)} <span>${mod.name}</span></a>` : ''}
           <h1>${U.esc(title)}</h1>${mod ? '' : `<p>${page.sub}</p>`}
         </div>
       </div>
@@ -90,6 +101,7 @@
   function tabbar(page) {
     const mod = App.moduleById(page.module) || App.moduleById('wietloods');
     const tab = (path, label, icon, tone) => `<a class="tab ${page.nav === path ? 'on' : ''}" href="#/${path}" style="--accent:var(--${tone})">${I(icon, 19)}<span>${label}</span></a>`;
+    if (L.isHuurder(App.me)) return tab('loods', 'Wiet loods', 'warehouse', 'lime');
     return tab('lobby', 'Lobby', 'home', 'gold')
       + mod.routes.map(r => tab(r.path, mod.routes.length > 1 ? r.label : mod.name, r.icon, mod.tone)).join('')
       + (App.can('boss') ? tab('boss', 'Boss', 'shield', 'violet') : '');
@@ -111,20 +123,26 @@
         <div><span>Tegoed</span><b class="mono">${U.num(mine.tegoed)}</b></div>
         <div><span>Ingelegd</span><b class="mono">${U.num(me.total_ingelegd)}</b></div>
       </div>` : ''}
-      ${L.isGangpot(me) ? '' : `<form class="mng-block" id="pm-name-form" autocomplete="off">
+      ${L.isHuurder(me) ? `<div class="mng-block">
+        <span class="eyebrow">Huur Wiet loods</span>
+        <div class="perm-chips"><span class="rpill" style="--accent:var(--lime)">${I('leaf', 11)}Wiet loods tot ${huurTot(me)}</span></div>
+        <p class="dim small">Je huurt de Wiet loods van Varrios Los Aztecas. Na die datum is je sleutel vanzelf ingetrokken — haal je zakjes dus op tijd op.
+          Verlengen? Spreek de leiding aan.</p>
+      </div>` : ''}
+      ${L.isGangpot(me) || L.isHuurder(me) ? '' : `<form class="mng-block" id="pm-name-form" autocomplete="off">
         <span class="eyebrow">Naam</span>
         <div class="mng-inline"><input class="input" id="pm-name" maxlength="24" value="${U.esc(me.name)}" placeholder="bv. Bob V."><button class="btn ghost" type="submit">${I('pencil', 14)} Wijzigen</button></div>
         <div class="err" id="pm-name-err"></div>
         <p class="dim small">Zo sta je overal op de site, in de agenda en in de leden-lijst op Discord. Logboeken behouden de naam van toen.</p>
       </form>`}
-      <div class="mng-block">
+      <div class="mng-block" ${L.isHuurder(me) ? 'style="display:none"' : ''}>
         <span class="eyebrow">Profielfoto</span>
         <div class="row-2">
           <button class="btn ghost" id="pm-photo-pick">${I('user', 14)} ${me.avatar_url ? 'Andere foto kiezen' : 'Foto kiezen'}</button>
           <button class="btn ghost danger-text" id="pm-photo-del" ${me.avatar_url ? '' : 'disabled'}>${I('trash', 14)} Foto verwijderen</button>
         </div>
       </div>
-      <div class="mng-block">
+      <div class="mng-block" ${L.isHuurder(me) ? 'style="display:none"' : ''}>
         <span class="eyebrow">Rechten</span>
         <div class="perm-chips">${me.owner ? `<span class="rpill" style="--accent:var(--gold)">${I('crown', 11)}Eigenaar — alles</span>`
           : App.ACCESS.filter(a => App.hasAccess(me, a.key)).map(a => `<span class="rpill" style="--accent:var(--${a.tone})">${I(a.icon, 11)}${a.label}${a.hint ? ` (${a.hint})` : ''}</span>`).join('') || '<span class="dim small">Nog geen extra rechten.</span>'}</div>
@@ -140,7 +158,7 @@
         ${store.mode === 'demo' ? `<button class="btn ghost block danger-text" id="pm-reset">${I('refresh', 15)} Demo-data resetten</button>` : ''}
       </div>`, modal => {
       const $ = q => modal.querySelector(q);
-      const pick = () => { C.modal.close(); C.pickAvatar(me.id); };
+      const pick = () => { if (L.isHuurder(me)) return; C.modal.close(); C.pickAvatar(me.id); };
       $('#pm-photo').addEventListener('click', pick);
       $('#pm-photo-pick').addEventListener('click', pick);
       $('#pm-photo-del').addEventListener('click', e => C.busy(e.currentTarget, async () => { await store.setAvatar(me.id, null); C.modal.close(); C.toast('Profielfoto verwijderd'); }));
@@ -171,6 +189,20 @@
         <a class="btn ghost" href="#/lobby">${I('back', 14)} Terug naar de lobby</a>
       </section>`
   });
+
+  // huurder wiens huur net voorbij is (de database laat hem bij het volgende laden niet meer binnen)
+  const huurAfView = {
+    title: () => 'Huur afgelopen',
+    render: ctx => `
+      <section class="card boss-lock noaccess" style="--accent:var(--lime)">
+        <span class="lock-ic tone">${I('lock', 26)}</span>
+        <h2>Je huur is afgelopen</h2>
+        <p class="muted">Je huurde de Wiet loods tot <b class="mono">${huurTot(ctx.me)}</b>. Je sleutel is ingetrokken.
+          Wil je verlengen? Spreek de leiding van Varrios Los Aztecas aan.</p>
+        <button class="btn ghost" data-huur-logout>${I('logout', 14)} Uitloggen</button>
+      </section>`,
+    mount: (ctx, root) => root.querySelector('[data-huur-logout]')?.addEventListener('click', () => App.session.clear())
+  };
 
   // afdeling in onderhoud (App.MODULES → onderhoud: 'uitleg'); wie het Boss menu heeft, kan toch binnen kijken (deze sessie)
   const PEEK = id => 'varrios-v2-peek-' + id;
@@ -229,8 +261,10 @@
     // niet ingelogd → eerst inloggen; daarna kom je op de lobby (of op de pagina uit je link)
     const blocked = authed && ctx.module && ctx.module.access && !App.hasAccess(ctx.me, ctx.module.access);
     const modOnderhoud = authed && ctx.module && ctx.module.onderhoud && !(App.can('boss') && peeking(ctx.module.id));
+    const huurder = authed && L.isHuurder(ctx.me);
+    if (huurder && location.hash !== '#/loods') history.replaceState(null, '', location.pathname + location.search + '#/loods');
     const view = onderhoud ? App.views.onderhoud : !authed ? App.views.login : modOnderhoud ? moduleOnderhoudView(ctx.module)
-      : blocked ? noAccessView(ctx.module) : App.views[page.view];
+      : blocked ? (huurder ? huurAfView : noAccessView(ctx.module)) : App.views[page.view];
     document.body.classList.toggle('is-auth', !authed);
 
     const viewEl = document.getElementById('view');

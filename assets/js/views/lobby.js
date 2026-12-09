@@ -122,7 +122,7 @@
 
   function hero(ctx) {
     const { me, snap, state } = ctx;
-    const leden = state.users.filter(u => !L.isGangpot(u)).length;
+    const leden = L.ledenAantal(state.users);
     const q = snap.queueInfo;
     const now = new Date();
     const d = now.toLocaleDateString('nl-BE', { weekday: 'long', day: 'numeric', month: 'long' });

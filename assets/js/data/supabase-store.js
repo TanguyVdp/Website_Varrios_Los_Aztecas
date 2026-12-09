@@ -59,6 +59,7 @@
     total_ingelegd: u.total_ingelegd || 0, opgehaald: u.opgehaald || 0, legacy_zakjes: u.legacy_zakjes || 0,
     sort_order: u.sort_order == null ? 999 : u.sort_order, avatar_url: u.avatar_url, discord_id: u.discord_id, created_at: u.created_at,
     rank: u.rank || null, amfi_staff: !!u.amfi_staff, owner: !!u.is_owner,
+    huurder: !!u.huurder, huur_tot: u.huur_tot || null,   // huurt enkel de Wiet loods (update-v2-wiet-huur.sql)
     access: { wiet: u.access_wiet !== false, opslag: !!u.access_opslag, amfi: !!u.access_amfi, boss: !!u.perm_boss }
   });
 
@@ -182,6 +183,7 @@
       const who = await rpc('fn_whoami');
       auth.discordId = who && who.discord_id;
       auth.userId = who && who.user_id;
+      auth.huurVerlopen = !!(who && who.huur_verlopen);   // huurder wiens huur van de Wiet loods voorbij is
       auth.status = auth.userId ? 'member' : 'unlinked';
     }
     // uitgelogd (ook in een ander tabblad) of een ander account → alles opnieuw opbouwen

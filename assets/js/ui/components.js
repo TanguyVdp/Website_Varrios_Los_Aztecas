@@ -15,6 +15,8 @@
   App.hasAccess = (u, key) => {
     if (!u || !key) return true;
     if (u.owner) return true;
+    // huurder: enkel de Wiet loods, en enkel zolang de huur loopt
+    if (App.L.isHuurder(u)) return key === 'wiet' && App.L.huurLoopt(u);
     const a = u.access || {};
     if (App.L.isGangpot(u)) return key !== 'boss';
     if (key === 'amfi_staff') return !!u.amfi_staff;
