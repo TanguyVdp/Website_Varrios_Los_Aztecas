@@ -1,6 +1,6 @@
-/* Amfi loods: tickets voor een vaste ruil (App.AMFI.DEFAULT.recepten, aanpasbaar in Boss menu → Amfi loods).
- * Een lid kiest een recept (+ bij recept 1: coke bladeren zelf of laten inkopen) en een aantal volgens zijn rang,
- * de Varrios bot zet meteen in het ticket wat er mee moet. Amfi-medewerkers (vinkje in
+/* Amfi loods: tickets voor een vaste ruil (App.AMFI.DEFAULT, aanpasbaar in Boss menu → Amfi loods).
+ * Een lid kiest een aantal volgens zijn rang (enkel recept 1, alles zelf inkopen), de Varrios bot zet meteen in het
+ * ticket wat er mee moet: amfetamine, coke bladeren en de boodschappenlijst per winkel. Amfi-medewerkers (vinkje in
  * het Boss menu) zien de wachtrij, nemen een ticket op, chatten en ronden af ("ruil gedaan"). Daarna heeft het lid
  * een cooldown: het aftellertje staat bovenaan de Amfi loods en rechtsboven op de kaart in de lobby. */
 (function (App) {
@@ -90,7 +90,8 @@
         <div class="abs-hero-text">
           <span class="lh-eyebrow sky">${I('flask', 13)} Amfi loods</span>
           <h2>Ruil via een <span class="sky">ticket</span></h2>
-          ${Object.values(AM.RECEPTEN).map(r => `<p class="muted"><b>${r.label} · <span class="sky">${r.product}</span></b> — ${r.kort.toLowerCase()}. <span class="dim small">${r.info}</span></p>`).join('')}
+          ${(r => `<p class="muted"><b>${r.label} · <span class="sky">${r.product}</span></b> — ${r.kort.toLowerCase()}. <span class="dim small">${r.info}</span></p>`)(AM.RECEPTEN.r1)}
+          <p class="muted">Je koopt <b>alle ingrediënten zelf</b> in (de boodschappenlijst per winkel staat in je ticket) en brengt ze samen met je amfetamine en coke bladeren naar de loods. Coke bladeren kan je niet kopen: die lever je zelf aan.</p>
           <p class="muted">Hoeveel je mag omzetten hangt af van je rang: ${AM.MATEN.map(m => `<b>${m.aantal}</b> ${m.label.toLowerCase()}`).join(', ')}. Je krijgt het aantal min ${U.num(st.ruil.mythisch_loods)} mythische terug.</p>
           <p class="muted">Je komt in de wachtrij en een medewerker helpt je verder in je ticket. Na je ruil kan je pas na ${U.num(st.ruil.cooldown_uur)} uur een nieuw ticket maken.</p>
           <div class="lh-meta"><span>${I('clock', 13)} ${queue.length} in de wachtrij</span><span>${I('message', 13)} ${busy.length} in behandeling</span></div>
@@ -119,19 +120,30 @@
 
   // ---------- wat er in een ticket staat ----------
   // de ruil: wat de klant meebrengt en wat hij terugkrijgt
+  // nieuwe tickets: amfetamine + coke bladeren meebrengen en de boodschappenlijst per winkel zelf inkopen
   function ruilHtml(q) {
+    const lijst = AM.heeftLijst(q), kg = AM.kg;
     return `
       <div class="q-box">
         <span class="eyebrow">Breng mee naar de loods${AM.labelVan(q) ? ` · ${U.esc(AM.labelVan(q))}` : ''}</span>
         <ul class="q-list">
-          <li><span>Amfetamine</span><b class="mono">${U.num(q.amfetamine)}</b></li>
-          ${q.coke_bladeren ? `<li><span>Coke bladeren</span><b class="mono">${U.num(q.coke_bladeren)}</b></li>` : ''}
+          <li><span>Amfetamine${lijst ? ` <em>· ${kg(q.amfetamine * AM.GEWICHT.amfetamine)}</em>` : ''}</span><b class="mono">${U.num(q.amfetamine)}</b></li>
+          ${q.coke_bladeren ? `<li><span>Coke bladeren${lijst ? ` <em>· zelf aanleveren, kan je niet kopen · ${kg(q.coke_bladeren * AM.GEWICHT.coke_bladeren)}</em>` : ''}</span><b class="mono">${U.num(q.coke_bladeren)}</b></li>` : ''}
           ${q.lidocaine ? `<li><span>Lidocaïne</span><b class="mono">${U.num(q.lidocaine)}</b></li>` : ''}
           ${q.ammoniak ? `<li><span>Ammoniak</span><b class="mono">${U.num(q.ammoniak)}</b></li>` : ''}
           ${q.coke_ingekocht ? `<li><span>Coke bladeren <em>— wij kopen ze in, zit in het wit geld</em></span><b class="mono">${U.num(q.coke_ingekocht)} <i class="zw">ingekocht</i></b></li>` : ''}
-          <li><span>Wit geld</span><b class="mono">${fmt(q.wit_geld)}</b></li>
-          ${q.zwart_geld ? `<li><span>Zwart geld</span><b class="mono">${fmt(q.zwart_geld)} <i class="zw">zwart</i></b></li>` : ''}
+          ${q.wit_geld || !lijst ? `<li><span>Wit geld${lijst ? ' <em>· voor de loods</em>' : ''}</span><b class="mono">${fmt(q.wit_geld)}</b></li>` : ''}
+          ${q.zwart_geld ? `<li><span>Zwart geld${lijst ? ' <em>· voor de loods</em>' : ''}</span><b class="mono">${fmt(q.zwart_geld)} <i class="zw">zwart</i></b></li>` : ''}
         </ul>
+        ${lijst ? `
+        <span class="eyebrow">Zelf inkopen en meebrengen</span>
+        ${q.winkels.map(w => `
+          <div class="q-shop">
+            <div class="q-shop-head"><b>${U.esc(w.naam)}</b>${w.info ? `<span>${I('pin', 11)} ${U.esc(w.info)}</span>` : ''}</div>
+            <ul class="q-list">${w.items.map(p => `<li><span>${U.num(p.aantal)}× ${U.esc(p.naam)} <em>${p.prijs != null ? `à ${fmt(p.prijs)}${p.zwart ? ' zwart' : ''} · ` : ''}${kg(p.gewicht)}</em></span><b class="mono">${p.totaal != null ? fmt(p.totaal) : '—'}${p.zwart ? ' <i class="zw">zwart</i>' : ''}</b></li>`).join('')}</ul>
+          </div>`).join('')}
+        <div class="q-total"><span>Kost inkopen</span><b class="mono">${fmt(q.kost_wit)}${q.kost_zwart ? ` <small>+ ${fmt(q.kost_zwart)} zwart</small>` : ''}</b></div>
+        <p class="muted small q-kg">${I('box', 12)} Ongeveer <b>${kg(Math.round(q.gewicht))}</b> in totaal (met je amfetamine en coke bladeren)</p>` : ''}
         <div class="q-total"><span>Je krijgt terug</span><b class="mono">${U.num(q.mythisch_klant)} mythische</b></div>
       </div>`;
   }
@@ -157,20 +169,14 @@
   }
 
   // ---------- nieuw ticket ----------
-  // keuzekaart (radio) met titel, korte uitleg en kleine tekst
-  const opt = (name, value, title, sub, info) => `
-    <label class="tk-opt"><input type="radio" name="${name}" value="${value}"><span><b>${title}</b>${sub ? `<em>${sub}</em>` : ''}${info ? `<small>${info}</small>` : ''}</span></label>`;
   function newTicketModal(ctx) {
-    const maten = AM.matenVoor(ctx.me), st = ctx.state.settings.amfi;
-    const sel = { recept: null, coke: null, aantal: maten[maten.length - 1].aantal };   // standaard het grootste dat je mag
-    const variant = () => sel.recept === 'r2' ? 'r2' : sel.recept === 'r1' && sel.coke ? `r1_${sel.coke}` : null;
+    const maten = AM.matenVoor(ctx.me), st = ctx.state.settings.amfi, r = AM.RECEPTEN.r1;
+    const sel = { aantal: maten[maten.length - 1].aantal };   // standaard het grootste dat je mag
     C.modal.open(`
-      <div class="af-head"><span class="af-ic" style="--accent:var(--sky)">${I('flask', 18)}</span><div><h3>Nieuw ticket</h3><p class="muted small">Kies je recept en hoeveel amfetamine je wil omzetten.</p></div></div>
+      <div class="af-head"><span class="af-ic" style="--accent:var(--sky)">${I('flask', 18)}</span><div><h3>Nieuw ticket</h3><p class="muted small">Kies hoeveel amfetamine je wil omzetten. Je koopt alles zelf in.</p></div></div>
       <form class="stack" id="tk-form" autocomplete="off">
         <div class="field"><span>Recept</span>
-          <div class="tk-opts two">${Object.entries(AM.RECEPTEN).map(([k, r]) => opt('recept', k, `${r.label} · ${r.product}`, r.kort, r.info)).join('')}</div></div>
-        <div class="field" id="tk-coke" style="display:none"><span>Coke bladeren</span>
-          <div class="tk-opts two">${opt('coke', 'zelf', AM.VARIANTEN.r1_zelf.label, '', 'Je brengt de coke bladeren zelf mee naar de loods.')}${opt('coke', 'inkoop', AM.VARIANTEN.r1_inkoop.label, '', AM.VARIANTEN.r1_inkoop.info)}</div></div>
+          <div class="tk-opt is-on"><span><b>${r.label} · ${r.product}</b><em>${r.kort}</em><small>${r.info}</small></span></div></div>
         <div class="field"><span>Hoeveel amfetamine?</span>
           ${maten.length > 1 ? C.seg('aantal', maten.map(m => ({ value: String(m.aantal), label: String(m.aantal) })), String(sel.aantal)) : `<b class="mono">${maten[0].aantal} amfetamine</b>`}
           <small class="muted">${AM.MATEN.map(m => `${m.aantal} ${m.label.toLowerCase()}`).join(' · ')}</small></div>
@@ -178,21 +184,10 @@
         <p class="muted small">${I('clock', 12)} Na je ruil kan je pas na ${U.num(AM.settings(st).ruil.cooldown_uur)} uur een nieuw ticket maken.</p>
         <label class="field"><span>Opmerking <em>(optioneel)</em></span><textarea class="input" id="tk-opm" rows="2" maxlength="300" placeholder="bv. liefst vandaag nog"></textarea></label>
         <div class="err" id="tk-err"></div>
-        <button class="btn sky-btn block lg" type="submit" id="tk-submit" disabled>${I('message', 16)} Ticket aanmaken</button>
+        <button class="btn sky-btn block lg" type="submit" id="tk-submit">${I('message', 16)} Ticket aanmaken</button>
       </form>`, modal => {
       const $ = s => modal.querySelector(s);
-      const refresh = () => {
-        const v = variant();
-        $('#tk-coke').style.display = sel.recept === 'r1' ? '' : 'none';
-        $('#tk-ruil').innerHTML = v ? ruilHtml(AM.quote(st, v, sel.aantal))
-          : `<p class="muted small">${sel.recept === 'r1' ? 'Kies hoe je aan de coke bladeren komt.' : 'Kies eerst een recept.'}</p>`;
-        $('#tk-submit').disabled = !v;
-      };
-      modal.addEventListener('change', e => {
-        if (e.target.name === 'recept') sel.recept = e.target.value;
-        if (e.target.name === 'coke') sel.coke = e.target.value;
-        refresh();
-      });
+      const refresh = () => { $('#tk-ruil').innerHTML = ruilHtml(AM.quote(st, AM.ACTIEF, sel.aantal)); };
       C.bindSeg(modal, (name, value) => {
         sel.aantal = Number(value);
         modal.querySelectorAll('[data-seg="aantal"] [data-seg-value]').forEach(b => b.classList.toggle('on', b.dataset.segValue === value));
@@ -203,7 +198,7 @@
         e.preventDefault();
         C.busy($('#tk-submit'), async () => {
           try {
-            const t = await App.store.createAmfiTicket(ctx.me.id, { opmerking: $('#tk-opm').value, variant: variant(), aantal: sel.aantal });
+            const t = await App.store.createAmfiTicket(ctx.me.id, { opmerking: $('#tk-opm').value, variant: AM.ACTIEF, aantal: sel.aantal });
             C.modal.close(); C.toast(`Ticket ${nr(t)} aangemaakt — je staat in de wachtrij`); App.go('amfi/' + t.id);
           } catch (ex) { $('#tk-err').textContent = U.friendlyError(ex); }
         });
@@ -220,12 +215,14 @@
       modal => modal.querySelector('#fin-ok').addEventListener('click', () => { C.modal.close(); go(); }));
       return;
     }
+    const lijst = AM.heeftLijst(q);
     const checks = [
       `${U.num(q.amfetamine)} amfetamine ontvangen`,
       ...(q.coke_bladeren ? [`${U.num(q.coke_bladeren)} coke bladeren ontvangen`] : []),   // oude tickets hebben dit niet
       ...(q.lidocaine ? [`${U.num(q.lidocaine)} lidocaïne ontvangen`] : []),
       ...(q.ammoniak ? [`${U.num(q.ammoniak)} ammoniak ontvangen`] : []),
-      `${fmt(q.wit_geld)} wit geld ontvangen <em>(voor de loods${q.coke_ingekocht ? ` — incl. ${U.num(q.coke_ingekocht)} coke bladeren die wij inkopen` : ''})</em>`,
+      ...(lijst ? q.winkels.map(w => `${U.esc(w.naam)} ontvangen <em>(${w.items.map(p => `${U.num(p.aantal)} ${U.esc(p.naam.toLowerCase())}`).join(', ')})</em>`) : []),
+      ...(q.wit_geld || !lijst ? [`${fmt(q.wit_geld)} wit geld ontvangen <em>(voor de loods${q.coke_ingekocht ? ` — incl. ${U.num(q.coke_ingekocht)} coke bladeren die wij inkopen` : ''})</em>`] : []),
       ...(q.zwart_geld ? [`${fmt(q.zwart_geld)} zwart geld ontvangen`] : []),
       `${U.num(q.mythisch_klant)} mythische geleverd aan <span class="tcap">${U.esc(t.user_name)}</span>`
     ];
@@ -233,7 +230,7 @@
       <div class="af-head"><span class="af-ic" style="--accent:var(--lime)">${I('check', 18)}</span><div><h3>Ruil afronden — ${nr(t)}</h3><p class="muted small">Vink alles af wat in-game gebeurd is.</p></div></div>
       <button type="button" class="btn ghost sm block" id="fin-all">${I('check', 13)} Alles aanvinken</button>
       <div class="fin-checks">${checks.map((c, i) => `<label class="fin-check"><input type="checkbox" data-fin="${i}"><span>${c}</span></label>`).join('')}</div>
-      <p class="muted small">De loods houdt <b>${U.num(q.mythisch_loods)} mythische</b> + <b>${fmt(q.wit_geld)}</b> wit geld${q.zwart_geld ? ` + <b>${fmt(q.zwart_geld)}</b> zwart geld` : ''} — dat komt op jouw naam in het overzicht van de Boss. ${U.esc(t.user_name)} kan daarna pas na ${U.num(q.cooldown_uur)} uur een nieuw ticket maken.</p>
+      <p class="muted small">De loods houdt <b>${U.num(q.mythisch_loods)} mythische</b>${q.wit_geld || !lijst ? ` + <b>${fmt(q.wit_geld)}</b> wit geld` : ''}${q.zwart_geld ? ` + <b>${fmt(q.zwart_geld)}</b> zwart geld` : ''} — dat komt op jouw naam in het overzicht van de Boss. ${U.esc(t.user_name)} kan daarna pas na ${U.num(q.cooldown_uur)} uur een nieuw ticket maken.</p>
       <div class="row-2"><button class="btn ghost" data-modal-close>Terug</button><button class="btn primary" id="fin-ok" disabled>${I('check', 14)} Ruil gedaan</button></div>`, modal => {
       const boxes = [...modal.querySelectorAll('[data-fin]')], ok = modal.querySelector('#fin-ok'), all = modal.querySelector('#fin-all');
       const sync = () => {
@@ -286,7 +283,7 @@
             <ul class="qs-facts">
               <li><span>Van</span><b class="tcap">${U.esc(t.user_name)}</b></li>
               ${AM.labelVan(q) ? `<li><span>Recept</span><b>${U.esc(AM.labelVan(q))}</b></li>` : ''}
-              <li><span>Brengt binnen</span><b>${U.num(sm.in)} amfetamine${q.coke_bladeren ? ` + ${U.num(q.coke_bladeren)} coke bladeren` : ''}${q.lidocaine ? ` + ${U.num(q.lidocaine)} lidocaïne` : ''}${q.ammoniak ? ` + ${U.num(q.ammoniak)} ammoniak` : ''}</b></li>
+              <li><span>Brengt binnen</span><b>${U.num(sm.in)} amfetamine${q.coke_bladeren ? ` + ${U.num(q.coke_bladeren)} coke bladeren` : ''}${q.lidocaine ? ` + ${U.num(q.lidocaine)} lidocaïne` : ''}${q.ammoniak ? ` + ${U.num(q.ammoniak)} ammoniak` : ''}${AM.heeftLijst(q) ? ' + alle ingrediënten' : ''}</b></li>
               <li><span>Krijgt</span><b>${U.num(sm.out)} ${sm.label}</b></li>
               ${AM.isRuil(t) ? '' : `<li><span>Ingrediënten</span><b>${(AM.LEVERING[t.levering] || AM.LEVERING.ruil).label}</b></li>`}
               <li><span>Status</span><b>${t.status === 'wachtrij' ? `plaats ${pos} in de wachtrij` : AM.STATUS[t.status].label}</b></li>

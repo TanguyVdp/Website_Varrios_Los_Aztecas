@@ -127,7 +127,7 @@
   // ---------- amfi loods: tickets (demo) ----------
   const AM = App.AMFI;
   const msg = (from, u, text, ts) => ({ id: U.uid(), from, user_id: u ? u.id : null, user_name: u ? u.name : AM.BOT, text, ts });
-  function newTicket(st, u, opmerking, ts, variant = 'r1_zelf', aantal = 30) {
+  function newTicket(st, u, opmerking, ts, variant = AM.ACTIEF, aantal = 30) {
     const quote = AM.quote(st.settings.amfi, variant, aantal);
     const t = { id: U.uid(), nr: ++st.ticketSeq, user_id: u.id, user_name: u.name, keer: quote.keer, levering: quote.levering, opmerking: opmerking || null,
       quote, status: 'wachtrij', medewerker_id: null, medewerker_naam: null, created_at: ts, updated_at: ts, messages: [] };
@@ -145,7 +145,7 @@
       mythisch_klant: ruil ? q.mythisch_klant : null, mythisch_loods: ruil ? q.mythisch_loods : null });
     const until = new Date(new Date(ts).getTime() + (q.cooldown_uur || 0) * 3600000);
     t.messages.push(msg('bot', null, ruil
-      ? `Ruil afgerond door ${name}: ${U.num(q.amfetamine)} amfetamine + ${q.coke_bladeren ? `${U.num(q.coke_bladeren)} coke bladeren + ` : ''}${q.lidocaine ? `${U.num(q.lidocaine)} lidocaïne + ` : ''}${q.ammoniak ? `${U.num(q.ammoniak)} ammoniak + ` : ''}${AM.eur(q.wit_geld)} wit${q.zwart_geld ? ` + ${AM.eur(q.zwart_geld)} zwart` : ''} ontvangen → ${U.num(q.mythisch_klant)} mythische geleverd. Je kan een nieuw ticket maken vanaf ${U.ts(until)}. Bedankt!`
+      ? `Ruil afgerond door ${name}: ${U.num(q.amfetamine)} amfetamine + ${q.coke_bladeren ? `${U.num(q.coke_bladeren)} coke bladeren + ` : ''}${q.lidocaine ? `${U.num(q.lidocaine)} lidocaïne + ` : ''}${q.ammoniak ? `${U.num(q.ammoniak)} ammoniak + ` : ''}${AM.heeftLijst(q) ? 'alle ingrediënten' : ''}${q.wit_geld || !AM.heeftLijst(q) ? `${AM.heeftLijst(q) ? ' + ' : ''}${AM.eur(q.wit_geld)} wit` : ''}${q.zwart_geld ? ` + ${AM.eur(q.zwart_geld)} zwart` : ''} ontvangen → ${U.num(q.mythisch_klant)} mythische geleverd. Je kan een nieuw ticket maken vanaf ${U.ts(until)}. Bedankt!`
       : `Ticket afgerond door ${name}. Bedankt!`, ts));
   }
   function seedAmfi(st) {
@@ -523,7 +523,7 @@
       await latency();
       const u = userById(userId);
       if (!App.hasAccess(u, 'amfi')) throw E('GEEN_TOEGANG');
-      if (!AM.VARIANTEN[variant]) throw E('ONGELDIGE_LEVERING');
+      if (variant !== AM.ACTIEF) throw E('ONGELDIGE_LEVERING');
       if (!AM.matenVoor(u).some(m => m.aantal === aantal)) throw E('AMFI_RANG_TE_LAAG');
       // de gangpot (Boss die als gangpot werkt): onbeperkt tickets, geen cooldown
       if (!L.isGangpot(u) && state.tickets.some(t => t.user_id === u.id && AM.OPEN(t.status))) throw E('AL_OPEN_TICKET');

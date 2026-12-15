@@ -407,6 +407,8 @@
     return `<div class="prod-row">
       <input class="input" data-p="naam" maxlength="40" placeholder="Product" value="${U.esc(p.naam || '')}">
       <input class="input mono" data-p="prijs" type="number" min="0" step="0.01" placeholder="—" value="${p.prijs ?? ''}">
+      <input class="input mono" data-p="per" type="number" min="0" step="1" placeholder="0" title="Hoeveel de klant er per amfetamine moet kopen (0 = niet op de boodschappenlijst)" value="${p.per || ''}">
+      <input class="input mono" data-p="gewicht" type="number" min="0" step="0.001" placeholder="0" title="Gewicht per stuk in kg" value="${p.gewicht || ''}">
       <label class="zw-chk" title="Betalen met zwart geld"><input type="checkbox" data-p="zwart" ${p.zwart ? 'checked' : ''}><span>zwart</span></label>
       <button type="button" class="abs-del" data-prod-del title="Verwijderen">${I('trash', 13)}</button>
     </div>`;
@@ -419,7 +421,7 @@
         <button type="button" class="abs-del" data-shop-del title="Winkel verwijderen">${I('trash', 13)}</button>
       </div>
       <input class="input shop-info" data-w="info" maxlength="120" placeholder="Extra info (optioneel) — bv. postcode, waar de NPC staat" value="${U.esc(w.info || '')}">
-      <div class="prod-head"><span>Product</span><span>Prijs/stuk €</span><span></span><span></span></div>
+      <div class="prod-head"><span>Product</span><span>Prijs/stuk €</span><span title="Per amfetamine op de boodschappenlijst">Per amfi</span><span>kg/stuk</span><span></span><span></span></div>
       <div class="shop-prods">${(w.producten || []).map(prodRow).join('')}</div>
       <button type="button" class="btn ghost sm" data-prod-add>${I('plus', 13)} Product</button>
     </div>`;
@@ -430,8 +432,8 @@
   ];
   const ruilGrid = (attr, fields, r) => `<div class="ruil-grid">${fields.map(([k, label, hint]) => `<label class="field"><span>${label} <em>${hint}</em></span><input class="input mono" data-${attr}="${k}" type="number" min="0" step="1" value="${r[k]}"></label>`).join('')}</div>`;
   // per recept-variant de velden die er toe doen (de rest blijft 0)
-  const REC_FIELDS = { r1_zelf: ['coke_bladeren', 'lidocaine', 'wit_geld'], r1_inkoop: ['coke_ingekocht', 'lidocaine', 'wit_geld'], r2: ['lidocaine', 'ammoniak', 'wit_geld', 'zwart_geld'] };
-  const VELD_LABEL = { coke_bladeren: 'Coke bladeren', coke_ingekocht: 'Coke (wij kopen)', lidocaine: 'Lidocaïne', ammoniak: 'Ammoniak', wit_geld: 'Wit €', zwart_geld: 'Zwart €' };
+  const REC_FIELDS = { r1_alles: ['coke_bladeren', 'wit_geld', 'zwart_geld'] };
+  const VELD_LABEL = { coke_bladeren: 'Coke bladeren', wit_geld: 'Wit € (loods)', zwart_geld: 'Zwart € (loods)' };
   const recTable = (v, rec) => `
     <div class="rec-block"><span class="eyebrow">${AM.variantLabel(v)}</span>
       <div class="table-wrap"><table class="table rec-table">
@@ -540,11 +542,11 @@
       <div class="grid-2 amfi-boss">
         <section class="card">
           ${C.cardHead('Instellingen', 'gear')}
-          <p class="muted small">Wat de klant meebrengt per recept en per aantal amfetamine (30 vanaf Broeder, 50 vanaf Veteraan, 75 vanaf Generaal), en de producten met hun prijs. Nieuwe tickets gebruiken deze waarden; bestaande tickets houden de ruil van toen ze aangemaakt werden. Vink <b>inkoop</b> aan bij de winkels waarvan producten als inkoop geregistreerd mogen worden. Prijs leeg = geen prijs (kan niet als inkoop).</p>
+          <p class="muted small">Enkel recept 1 (XN-10): de klant koopt alles zelf in. Per aantal amfetamine (30 vanaf Broeder, 50 vanaf Veteraan, 75 vanaf Generaal) de coke bladeren die hij zelf aanlevert en eventueel geld voor de loods (0 = niets). De boodschappenlijst komt uit de producten hieronder: <b>per amfi</b> = hoeveel de klant er per amfetamine moet kopen (0 = niet op de lijst), <b>kg/stuk</b> = gewicht. Nieuwe tickets gebruiken deze waarden; bestaande tickets houden de ruil van toen ze aangemaakt werden. Vink <b>inkoop</b> aan bij de winkels waarvan producten als inkoop geregistreerd mogen worden. Prijs leeg = geen prijs (kan niet als inkoop).</p>
           <form class="stack" id="am-form" autocomplete="off">
             <span class="eyebrow">Algemeen</span>
             ${ruilGrid('ruil', RUIL_FIELDS, s.ruil)}
-            ${Object.keys(AM.VARIANTEN).map(v => recTable(v, s.recepten)).join('')}
+            ${recTable(AM.ACTIEF, s.recepten)}
             <div class="field"><span>Winkels & producten</span>
               <div id="am-shops">${s.winkels.map(shopCard).join('')}</div>
               <button type="button" class="btn ghost sm" id="am-shop-add">${I('plus', 13)} Winkel / locatie toevoegen</button>
@@ -967,7 +969,8 @@
               const winkels = [...shops.querySelectorAll('.shop-card')].map(c => ({
                 naam: c.querySelector('[data-w="naam"]').value, info: c.querySelector('[data-w="info"]').value, inkoop: c.querySelector('[data-w="inkoop"]').checked,
                 producten: [...c.querySelectorAll('.prod-row')].map(r => ({
-                  naam: r.querySelector('[data-p="naam"]').value, prijs: r.querySelector('[data-p="prijs"]').value, zwart: r.querySelector('[data-p="zwart"]').checked
+                  naam: r.querySelector('[data-p="naam"]').value, prijs: r.querySelector('[data-p="prijs"]').value, zwart: r.querySelector('[data-p="zwart"]').checked,
+                  per: r.querySelector('[data-p="per"]').value, gewicht: r.querySelector('[data-p="gewicht"]').value
                 })).filter(p => p.naam.trim() || p.prijs)
               })).filter(w => w.naam.trim() || w.producten.length);
               const ruil = {};
@@ -1072,4 +1075,4 @@
 
     }
   };
-})(window.App);
+})(window.App);
