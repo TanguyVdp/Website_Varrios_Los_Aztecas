@@ -126,24 +126,31 @@
     return `
       <div class="q-box">
         <span class="eyebrow">Breng mee naar de loods${AM.labelVan(q) ? ` · ${U.esc(AM.labelVan(q))}` : ''}</span>
-        <ul class="q-list">
-          <li><span>Amfetamine${lijst ? ` <em>· ${kg(q.amfetamine * AM.GEWICHT.amfetamine)}</em>` : ''}</span><b class="mono">${U.num(q.amfetamine)}</b></li>
-          ${q.coke_bladeren ? `<li><span>Coke bladeren${lijst ? ` <em>· zelf aanleveren, kan je niet kopen · ${kg(q.coke_bladeren * AM.GEWICHT.coke_bladeren)}</em>` : ''}</span><b class="mono">${U.num(q.coke_bladeren)}</b></li>` : ''}
+        ${lijst ? `
+        <div class="q-shop">
+          <div class="q-shop-head"><b>Zelf meebrengen</b><span>${I('lock', 11)} kan je niet kopen</span></div>
+          <ul class="q-list">
+            <li><span>${U.num(q.amfetamine)}× Amfetamine <em>${kg(q.amfetamine * AM.GEWICHT.amfetamine)}</em></span><b class="mono">${U.num(q.amfetamine)}</b></li>
+            ${q.coke_bladeren ? `<li><span>${U.num(q.coke_bladeren)}× Coke bladeren <em>zelf aanleveren · ${kg(q.coke_bladeren * AM.GEWICHT.coke_bladeren)}</em></span><b class="mono">${U.num(q.coke_bladeren)}</b></li>` : ''}
+          </ul>
+        </div>` : ''}
+        ${(li => li.trim() ? `<ul class="q-list">${li}</ul>` : '')(`
+          ${lijst ? '' : `<li><span>Amfetamine</span><b class="mono">${U.num(q.amfetamine)}</b></li>
+          ${q.coke_bladeren ? `<li><span>Coke bladeren</span><b class="mono">${U.num(q.coke_bladeren)}</b></li>` : ''}`}
           ${q.lidocaine ? `<li><span>Lidocaïne</span><b class="mono">${U.num(q.lidocaine)}</b></li>` : ''}
           ${q.ammoniak ? `<li><span>Ammoniak</span><b class="mono">${U.num(q.ammoniak)}</b></li>` : ''}
           ${q.coke_ingekocht ? `<li><span>Coke bladeren <em>— wij kopen ze in, zit in het wit geld</em></span><b class="mono">${U.num(q.coke_ingekocht)} <i class="zw">ingekocht</i></b></li>` : ''}
           ${q.wit_geld || !lijst ? `<li><span>Wit geld${lijst ? ' <em>· voor de loods</em>' : ''}</span><b class="mono">${fmt(q.wit_geld)}</b></li>` : ''}
-          ${q.zwart_geld ? `<li><span>Zwart geld${lijst ? ' <em>· voor de loods</em>' : ''}</span><b class="mono">${fmt(q.zwart_geld)} <i class="zw">zwart</i></b></li>` : ''}
-        </ul>
+          ${q.zwart_geld ? `<li><span>Zwart geld${lijst ? ' <em>· voor de loods</em>' : ''}</span><b class="mono">${fmt(q.zwart_geld)} <i class="zw">zwart</i></b></li>` : ''}`)}
         ${lijst ? `
-        <span class="eyebrow">Zelf inkopen en meebrengen</span>
+        <span class="eyebrow">Zelf inkopen en ook meebrengen</span>
         ${q.winkels.map(w => `
           <div class="q-shop">
             <div class="q-shop-head"><b>${U.esc(w.naam)}</b>${w.info ? `<span>${I('pin', 11)} ${U.esc(w.info)}</span>` : ''}</div>
             <ul class="q-list">${w.items.map(p => `<li><span>${U.num(p.aantal)}× ${U.esc(p.naam)} <em>${p.prijs != null ? `à ${fmt(p.prijs)}${p.zwart ? ' zwart' : ''} · ` : ''}${kg(p.gewicht)}</em></span><b class="mono">${p.totaal != null ? fmt(p.totaal) : '—'}${p.zwart ? ' <i class="zw">zwart</i>' : ''}</b></li>`).join('')}</ul>
           </div>`).join('')}
         <div class="q-total"><span>Kost inkopen</span><b class="mono">${fmt(q.kost_wit)}${q.kost_zwart ? ` <small>+ ${fmt(q.kost_zwart)} zwart</small>` : ''}</b></div>
-        <p class="muted small q-kg">${I('box', 12)} Ongeveer <b>${kg(Math.round(q.gewicht))}</b> in totaal (met je amfetamine en coke bladeren)</p>` : ''}
+        <p class="muted small q-kg">${I('box', 12)}<span>Ongeveer <b>${kg(Math.round(q.gewicht))}</b> in totaal (alles samen)</span></p>` : ''}
         <div class="q-total"><span>Je krijgt terug</span><b class="mono">${U.num(q.mythisch_klant)} mythische</b></div>
       </div>`;
   }
