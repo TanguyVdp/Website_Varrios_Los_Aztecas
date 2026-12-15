@@ -469,7 +469,7 @@ const AMFI_STATUS = {
   geannuleerd: { label: 'Geannuleerd',    emoji: '❌', color: 0x6b7280 }
 };
 // recept + product (= App.AMFI.variantLabel op de site — gelijk houden)
-const AMFI_RECEPT = { r1_zelf: 'Recept 1 (XN-10) · coke bladeren zelf', r1_inkoop: 'Recept 1 (XN-10) · coke bladeren ingekocht', r2: 'Recept 2 (2-XDA)' };
+const AMFI_RECEPT = { r1_alles: 'Recept 1 (XN-10) · alles zelf ingekocht', r1_zelf: 'Recept 1 (XN-10) · coke bladeren zelf', r1_inkoop: 'Recept 1 (XN-10) · coke bladeren ingekocht', r2: 'Recept 2 (2-XDA)' };
 function amfiMessage(t) {
   const s = AMFI_STATUS[t.status] || AMFI_STATUS.wachtrij;
   const aantal = (t.quote && t.quote.amfetamine) || t.keer;

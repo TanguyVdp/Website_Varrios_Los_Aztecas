@@ -351,11 +351,11 @@
     // ---- amfi loods ----
     // actor = { userId, name, boss } — boss = Boss menu ontgrendeld
     // altijd exact de ruil; de database controleert het aantal, de open tickets en de cooldown en maakt de offerte zelf
-    // variant = r1_zelf | r1_inkoop | r2 (→ p_levering), aantal = 30 | 50 | 75 (→ p_keer); de database maakt de offerte zelf
+    // variant = AM.ACTIEF ('r1_alles' → p_levering), aantal = 30 | 50 | 75 (→ p_keer); de database maakt de offerte zelf
     async createAmfiTicket(userId, { opmerking, variant, aantal }) {
       const u = userById(userId);
       if (!App.hasAccess(u, 'amfi')) throw E('GEEN_TOEGANG');
-      if (!AM.VARIANTEN[variant]) throw E('ONGELDIGE_LEVERING');
+      if (variant !== AM.ACTIEF) throw E('ONGELDIGE_LEVERING');
       if (!AM.matenVoor(u).some(m => m.aantal === aantal)) throw E('AMFI_RANG_TE_LAAG');
       if (!L.isGangpot(u) && AM.cooldownUntil(state.tickets, u.id, state.settings.amfi)) throw E('AMFI_COOLDOWN');
       const quote = AM.quote(state.settings.amfi, variant, aantal);
