@@ -84,7 +84,9 @@
   // winkels die standaard toegelaten zijn voor de inkoop (voor instellingen van vóór het vinkje)
   const INKOOP_STD = ['groothandel', 'apotheek', 'standaard winkel'];
   // aantal per amfetamine en gewicht van de standaardproducten (voor instellingen van vóór de boodschappenlijst)
-  const PROD_STD = Object.fromEntries(A.DEFAULT.winkels.flatMap(w => w.producten).map(p => [p.naam.toLowerCase(), p]));
+  // namen vergelijken zonder hoofdletters en accenten ("Lidocaïne" = "lidocaine")
+  const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+  const PROD_STD = Object.fromEntries(A.DEFAULT.winkels.flatMap(w => w.producten).map(p => [norm(p.naam), p]));
   const leeg = () => Object.fromEntries(A.VELDEN.map(k => [k, 0]));
   const r1 = n => Math.round(n * 10) / 10;
   const nr0 = v => { v = Number(v); return Number.isFinite(v) ? v : 0; };
@@ -100,7 +102,7 @@
         [m.aantal, { ...leeg(), ...A.DEFAULT.recepten[v][m.aantal], ...((rec[v] || {})[m.aantal] || {}) }]))])),
       winkels: (s.winkels || A.DEFAULT.winkels).map(w => ({ ...w,
         inkoop: w.inkoop === undefined ? INKOOP_STD.includes(String(w.naam || '').trim().toLowerCase()) : !!w.inkoop,
-        producten: (w.producten || []).map(p => { const d = PROD_STD[String(p.naam || '').trim().toLowerCase()] || {};
+        producten: (w.producten || []).map(p => { const d = PROD_STD[norm(p.naam)] || {};
           return { ...p, per: nr0(p.per ?? d.per), gewicht: nr0(p.gewicht ?? d.gewicht) }; }) }))
     };
   };

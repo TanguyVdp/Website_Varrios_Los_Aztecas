@@ -1386,3 +1386,5 @@ button.chk:hover { border-color: var(--accent, var(--sky)); }
 .q-kg { margin: 0; display: flex; align-items: center; gap: 6px; }
 .shop-card .prod-head, .shop-card .prod-row { grid-template-columns: minmax(0, 1.5fr) minmax(0, .8fr) 58px 64px 64px 30px; }
 @media (max-width: 720px) { .shop-card .prod-row { grid-template-columns: minmax(0, 1fr) 64px 48px 54px 50px 30px; } }
+.q-list:empty { display: none; }
+.q-kg span { flex: 1; }

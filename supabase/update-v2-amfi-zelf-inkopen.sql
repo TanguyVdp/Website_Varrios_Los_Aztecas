@@ -38,9 +38,10 @@ update portal_settings set amfi = jsonb_set(coalesce(amfi, '{}'::jsonb), '{winke
                  ('mannitol',      '{"per": 3, "gewicht": 0.15}'::jsonb),
                  ('wasbenzine',    '{"per": 6, "gewicht": 0.5}'::jsonb),
                  ('koffiefilters', '{"per": 5, "gewicht": 0.025}'::jsonb),
-                 ('lidocaïne',     '{"per": 2, "gewicht": 0.1}'::jsonb),
+                 ('lidocaine',     '{"per": 2, "gewicht": 0.1}'::jsonb),
                  ('coke bladeren', '{"per": 0, "gewicht": 0.5}'::jsonb)
-               ) as d(n, v) on d.n = lower(trim(x.p ->> 'naam'))))
+               ) as d(n, v)   -- naam zonder hoofdletters en accenten ("Lidocaïne" = "lidocaine")
+                 on d.n = translate(lower(trim(x.p ->> 'naam')), 'ïíìîëéèêäáàâöóòôüúùû' || chr(776) || chr(769) || chr(768), 'iiiieeeeaaaaoooouuuu')))
            else y.w end order by y.wo), '[]'::jsonb)
     from jsonb_array_elements(case when jsonb_typeof(amfi -> 'winkels') = 'array' then amfi -> 'winkels' else '[
       {"naam": "Groothandel", "info": null, "inkoop": true, "producten": [
