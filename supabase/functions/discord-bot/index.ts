@@ -566,13 +566,17 @@ function amfiPanel(ids) {
   };
 }
 
-// de knoppen altijd ONDERAAN het kanaal: staat er iets onder, dan opnieuw posten; anders enkel bijwerken als het veranderde.
+// de knoppen staan BOVEN alle ticket-berichten en blijven daar: enkel bijgewerkt als de lijst verandert.
+// Staat er toch een ticket boven (of is het bericht weg), dan knoppen opnieuw posten en die tickets eronder opnieuw (zonder tag).
 // Het bericht-ID staat in amfi_tags_panel, dus de bot heeft geen "Berichtgeschiedenis lezen" nodig.
-async function amfiPanelBijwerken(ids) {
+const vroeger = (a, b) => BigInt(a) < BigInt(b);   // Discord-ID's lopen op in de tijd
+async function amfiPanelBijwerken(ids, ticketById) {
   const msg = amfiPanel(ids), sig = msg.embeds[0].description, ch = DISCORD_AMFI_CHANNEL_ID;
   const [oud] = await sb('amfi_tags_panel?select=*');
-  const kanaal = await discord(`/channels/${ch}`);
-  if (oud && oud.channel_id === ch && kanaal.last_message_id === oud.message_id) {
+  const levend = (await sb('amfi_discord?select=*')).filter(p => p.channel_id === ch && p.sig !== AMFI_WEG && ticketById.has(p.ticket_id));
+  let bestaat = true;   // nog in Discord? (zonder leesrecht weten we het niet → aannemen van wel)
+  if (oud) { try { await discord(`/channels/${oud.channel_id}/messages/${oud.message_id}`); } catch (e) { if (e.status === 404) bestaat = false; } }
+  if (oud && bestaat && oud.channel_id === ch && !levend.some(p => vroeger(p.message_id, oud.message_id))) {
     if (oud.sig === sig) return;
     try {
       await discord(`/channels/${ch}/messages/${oud.message_id}`, 'PATCH', msg);
@@ -584,7 +588,33 @@ async function amfiPanelBijwerken(ids) {
   const rij = { channel_id: ch, message_id: sent.id, sig };
   if (oud) await sbUpdate('amfi_tags_panel', 'id=eq.true', rij); else await sbInsert('amfi_tags_panel', rij);
   if (oud) { try { await discord(`/channels/${oud.channel_id}/messages/${oud.message_id}`, 'DELETE'); } catch (e) { if (e.status !== 404) throw e; } }
-  console.log('Amfi: tag-knoppen (opnieuw) onderaan geplaatst.');
+  console.log('Amfi: tag-knoppen bovenaan geplaatst.');
+  for (const p of levend.sort((a, b) => (vroeger(a.message_id, b.message_id) ? -1 : 1))) {
+    const t = ticketById.get(p.ticket_id), m = amfiMessage(t);
+    const nieuw = await discord(`/channels/${ch}/messages`, 'POST', m);
+    await sbUpdate('amfi_discord', `ticket_id=eq.${t.id}`, { message_id: nieuw.id, sig: `${m.embeds[0].title}\n${m.embeds[0].description}` });
+    try { await discord(`/channels/${ch}/messages/${p.message_id}`, 'DELETE'); } catch (e) { if (e.status !== 404) throw e; }
+    console.log(`Amfi ticket #${t.nr} onder de knoppen gezet.`);
+  }
+}
+
+// opruimen: een afgerond/geannuleerd ticket gaat uit Discord om middernacht vóór de volgende ticketdag na het aanmaken
+// (donderdag gemaakt → zondag 24u, maandag gemaakt → woensdag 24u). In de wachtrij of in behandeling blijft het staan
+// tot het afgerond is. AMFI_DAGEN = App.AMFI.UREN.dagen op de site — gelijk houden. Op de site blijft alles bewaard.
+const AMFI_DAGEN = [1, 4];
+const AMFI_WEG = 'weg';   // sig in amfi_discord: bericht is al verwijderd (niet opnieuw posten)
+function amfiOpruimTijd(t) {
+  let d = dkey(new Date(t.created_at));
+  for (let i = 0; i < 7; i++) {
+    d = new Date(Date.parse(`${d}T12:00:00Z`) + 24 * HOUR).toISOString().slice(0, 10);
+    if (AMFI_DAGEN.includes(new Date(`${d}T12:00:00Z`).getUTCDay())) break;
+  }
+  return belgisch(`${d}T00:00:00`);
+}
+const amfiOpruimen = t => (t.status === 'klaar' || t.status === 'geannuleerd') && Date.now() >= amfiOpruimTijd(t).getTime();
+async function amfiWeg(post, wat) {
+  try { await discord(`/channels/${post.channel_id}/messages/${post.message_id}`, 'DELETE'); } catch (e) { if (e.status !== 404) throw e; }
+  console.log(`Amfi: ${wat} uit Discord gehaald.`);
 }
 
 async function amfi() {
@@ -600,9 +630,21 @@ async function amfi() {
   } catch (e) { console.log(`Amfi-tags overgeslagen — voer eerst supabase/update-v2-amfi-rangen-uren.sql uit (${e.message.slice(0, 120)})`); }
   const tickets = await sb('amfi_tickets?select=id,nr,user_id,user_name,keer,quote,status,medewerker_naam,afgerond_door_naam,created_at&order=created_at.asc');
   const byTicket = new Map(posts.map(p => [p.ticket_id, p]));
+  const ticketById = new Map(tickets.map(t => [t.id, t]));
+  // ticket verwijderd op de site → bericht weg
+  for (const p of posts) {
+    if (ticketById.has(p.ticket_id)) continue;
+    if (p.sig !== AMFI_WEG) await amfiWeg(p, 'verwijderd ticket');
+    await sbDelete('amfi_discord', `ticket_id=eq.${p.ticket_id}`);
+  }
   const since = Date.now() - 24 * HOUR;
   for (const t of tickets) {
     const msg = amfiMessage(t), sig = `${msg.embeds[0].title}\n${msg.embeds[0].description}`, post = byTicket.get(t.id);
+    if (post && post.sig === AMFI_WEG) continue;
+    if (amfiOpruimen(t)) {   // tijd om op te ruimen: weghalen (of nooit posten)
+      if (post) { await amfiWeg(post, `ticket #${t.nr}`); await sbUpdate('amfi_discord', `ticket_id=eq.${t.id}`, { sig: AMFI_WEG }); }
+      continue;
+    }
     if (!post) {
       // nieuw → posten (enkel van de laatste 24u, zodat oude tickets er niet ineens allemaal in komen)
       if (new Date(t.created_at).getTime() < since) continue;
@@ -624,7 +666,7 @@ async function amfi() {
       }
     }
   }
-  if (tagUsers) await amfiPanelBijwerken(tagUsers.map(u => u.discord_id));
+  if (tagUsers) await amfiPanelBijwerken(tagUsers.map(u => u.discord_id), ticketById);
 }
 
 // ---------- leden-lijst: één bericht met alle leden per rang ----------
