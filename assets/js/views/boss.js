@@ -427,7 +427,7 @@
     </div>`;
   }
   const RUIL_FIELDS = [
-    ['mythisch_loods', 'Mythische loods', 'klant krijgt aantal − dit'],
+    ['mythisch_loods', 'Mythische gangpot', 'klant krijgt aantal − dit'],
     ['cooldown_uur', 'Cooldown (uur)', 'na het afronden']
   ];
   const ruilGrid = (attr, fields, r) => `<div class="ruil-grid">${fields.map(([k, label, hint]) => `<label class="field"><span>${label} <em>${hint}</em></span><input class="input mono" data-${attr}="${k}" type="number" min="0" step="1" value="${r[k]}"></label>`).join('')}</div>`;
@@ -457,7 +457,7 @@
     const userOf = r => r.user_id && state.users.find(u => u.id === r.user_id);
     return `
       <div class="kpi-row four">
-        ${C.kpi({ label: 'Mythische (loods)', value: U.num(t.mythisch_loods), icon: 'flask', tone: 'sky', sub: `+${U.num(s.ruil.mythisch_loods)} per afgeronde ruil` })}
+        ${C.kpi({ label: 'Mythische (gangpot)', value: U.num(t.mythisch_loods), icon: 'flask', tone: 'sky', sub: `+${U.num(s.ruil.mythisch_loods)} per afgeronde ruil` })}
         ${C.kpi({ label: 'Wit geld verdiend', value: mEur(t.wit_geld), icon: 'euro', tone: 'lime', sub: t.zwart_geld ? `+ ${mEur(t.zwart_geld)} zwart geld` : 'volgens recept en aantal' })}
         ${C.kpi({ label: 'Mensen geholpen', value: U.num(t.geholpen), icon: 'users', tone: 'violet', sub: `${U.num(t.mythisch_klant)} mythische uitgedeeld` })}
         ${C.kpi({ label: 'Inkoop nog uit te betalen', value: mEur(t.kost), icon: 'box', tone: 'warn', sub: t.kost_zwart ? `+ ${mEur(t.kost_zwart)} zwart` : betaald.length ? `${mEur(betaaldTot)} al uitbetaald` : `${U.num(inkoop.length)} registraties` })}
@@ -466,7 +466,7 @@
       <section class="card flush">
         ${C.cardHead('Per medewerker', 'users', '<span class="muted small">geholpen = afgeronde tickets</span>')}
         <div class="table-wrap"><table class="table">
-          <thead><tr><th>Medewerker</th><th class="num">Geholpen</th><th class="num">Wit geld ontvangen</th><th class="num">Mythische (loods)</th><th class="num">Inkoop uit te betalen</th><th></th></tr></thead>
+          <thead><tr><th>Medewerker</th><th class="num">Geholpen</th><th class="num">Wit geld ontvangen</th><th class="num">Mythische (gangpot)</th><th class="num">Inkoop uit te betalen</th><th></th></tr></thead>
           <tbody>${ov.rows.map(r => `<tr>
             <td><div class="who-cell">${C.avatar(userOf(r) || { name: r.naam }, 24)}<b class="tcap">${U.esc(r.naam)}</b></div></td>
             <td class="num"><b>${U.num(r.geholpen)}</b> <span class="dim small">${r.geholpen === 1 ? 'persoon' : 'mensen'}</span></td>
@@ -542,7 +542,7 @@
       <div class="grid-2 amfi-boss">
         <section class="card">
           ${C.cardHead('Instellingen', 'gear')}
-          <p class="muted small">Enkel recept 1 (XN-10): de klant koopt alles zelf in. Per aantal amfetamine (30 vanaf Broeder, 50 vanaf Veteraan, 75 vanaf Generaal) de coke bladeren die hij zelf aanlevert en eventueel geld voor de loods (0 = niets). De boodschappenlijst komt uit de producten hieronder: <b>per amfi</b> = hoeveel de klant er per amfetamine moet kopen (0 = niet op de lijst), <b>kg/stuk</b> = gewicht. Nieuwe tickets gebruiken deze waarden; bestaande tickets houden de ruil van toen ze aangemaakt werden. Vink <b>inkoop</b> aan bij de winkels waarvan producten als inkoop geregistreerd mogen worden. Prijs leeg = geen prijs (kan niet als inkoop).</p>
+          <p class="muted small">Enkel recept 1 (XN-10): de klant koopt alles zelf in. Per aantal amfetamine (${AM.MATEN.map(m => `${m.aantal} ${m.label.toLowerCase()}`).join(', ')}) de coke bladeren die hij zelf aanlevert en eventueel geld voor de loods (0 = niets). De boodschappenlijst komt uit de producten hieronder: <b>per amfi</b> = hoeveel de klant er per amfetamine moet kopen (0 = niet op de lijst), <b>kg/stuk</b> = gewicht. Nieuwe tickets gebruiken deze waarden; bestaande tickets houden de ruil van toen ze aangemaakt werden. Vink <b>inkoop</b> aan bij de winkels waarvan producten als inkoop geregistreerd mogen worden. Prijs leeg = geen prijs (kan niet als inkoop).</p>
           <form class="stack" id="am-form" autocomplete="off">
             <span class="eyebrow">Algemeen</span>
             ${ruilGrid('ruil', RUIL_FIELDS, s.ruil)}

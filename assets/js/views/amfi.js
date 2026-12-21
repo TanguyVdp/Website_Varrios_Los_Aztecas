@@ -22,6 +22,11 @@
 
   // cooldown van de ingelogde persoon (null = mag een ticket maken) — ook gebruikt in de lobby
   App.amfiCooldown = ctx => ctx.me && !isGp(ctx) ? AM.cooldownUntil(ctx.state.tickets, ctx.me.id, ctx.state.settings.amfi) : null;
+  // vanaf wanneer mag je een ticket maken: cooldown + openingsuren samen (null = nu meteen)
+  App.amfiVanaf = ctx => {
+    const cd = App.amfiCooldown(ctx);
+    return cd || !AM.isOpen() ? AM.volgendOpen(cd || Date.now()) : null;
+  };
   // "wo 6 nov. om 14:32" + "nog 1d 3u"
   App.amfiCooldownText = until => {
     const ms = until - Date.now(), m = Math.max(1, Math.ceil(ms / 60000));
@@ -63,11 +68,11 @@
     if (!AM.magTicket(ctx.me)) return `
       <div class="amfi-cd">
         <span class="amfi-cd-label">${I('lock', 13)} Nieuw ticket</span>
-        <b>Vanaf rang Broeder</b>
+        <b>${AM.MATEN[0].label.replace('Vanaf', 'Vanaf rang')}</b>
       </div>`;
-    const until = App.amfiCooldown(ctx);
+    const until = App.amfiVanaf(ctx);
     if (until) { const c = App.amfiCooldownText(until); return `
-      <div class="amfi-cd" title="Na een afgeronde ruil moet je ${AM.settings(ctx.state.settings.amfi).ruil.cooldown_uur} uur wachten">
+      <div class="amfi-cd" title="Tickets maken kan op ${AM.UREN.label}. Na een afgeronde ruil moet je ${AM.settings(ctx.state.settings.amfi).ruil.cooldown_uur} uur wachten.">
         <span class="amfi-cd-label">${I('clock', 13)} Nieuw ticket vanaf</span>
         <b>${c.when}</b>
         <span class="amfi-cd-left mono">${c.left}</span>
@@ -84,7 +89,7 @@
     const done = state.tickets.filter(t => !AM.OPEN(t.status)).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at)).slice(0, 10);
     const tab = staff ? ui.tab : 'mijn';
     const open = isGp(ctx) ? null : mine.find(t => AM.OPEN(t.status));   // de gangpot mag altijd een nieuw ticket maken
-    const canNew = !open && !App.amfiCooldown(ctx) && AM.magTicket(ctx.me);
+    const canNew = !open && !App.amfiVanaf(ctx) && AM.magTicket(ctx.me);
     return `
       <section class="abs-hero amfi-hero">
         <div class="abs-hero-text">
@@ -92,7 +97,8 @@
           <h2>Ruil via een <span class="sky">ticket</span></h2>
           ${(r => `<p class="muted"><b>${r.label} · <span class="sky">${r.product}</span></b> — ${r.kort.toLowerCase()}. <span class="dim small">${r.info}</span></p>`)(AM.RECEPTEN.r1)}
           <p class="muted">Je koopt <b>alle ingrediënten zelf</b> in (de boodschappenlijst per winkel staat in je ticket) en brengt ze samen met je amfetamine en coke bladeren naar de loods. Coke bladeren kan je niet kopen: die lever je zelf aan.</p>
-          <p class="muted">Hoeveel je mag omzetten hangt af van je rang: ${AM.MATEN.map(m => `<b>${m.aantal}</b> ${m.label.toLowerCase()}`).join(', ')}. Je krijgt het aantal min ${U.num(st.ruil.mythisch_loods)} mythische terug.</p>
+          <p class="muted">Hoeveel je mag omzetten hangt af van je rang: ${AM.MATEN.map(m => `<b>${m.aantal}</b> ${m.label.toLowerCase()}`).join(', ')}. Je krijgt het aantal min ${U.num(st.ruil.mythisch_loods)} (voor de gangpot) mythische terug.</p>
+          <p class="muted">Een ticket maken kan enkel op <b>${AM.UREN.label}</b>.</p>
           <p class="muted">Je komt in de wachtrij en een medewerker helpt je verder in je ticket. Na je ruil kan je pas na ${U.num(st.ruil.cooldown_uur)} uur een nieuw ticket maken.</p>
           <div class="lh-meta"><span>${I('clock', 13)} ${queue.length} in de wachtrij</span><span>${I('message', 13)} ${busy.length} in behandeling</span></div>
         </div>
@@ -237,7 +243,7 @@
       <div class="af-head"><span class="af-ic" style="--accent:var(--lime)">${I('check', 18)}</span><div><h3>Ruil afronden — ${nr(t)}</h3><p class="muted small">Vink alles af wat in-game gebeurd is.</p></div></div>
       <button type="button" class="btn ghost sm block" id="fin-all">${I('check', 13)} Alles aanvinken</button>
       <div class="fin-checks">${checks.map((c, i) => `<label class="fin-check"><input type="checkbox" data-fin="${i}"><span>${c}</span></label>`).join('')}</div>
-      <p class="muted small">De loods houdt <b>${U.num(q.mythisch_loods)} mythische</b>${q.wit_geld || !lijst ? ` + <b>${fmt(q.wit_geld)}</b> wit geld` : ''}${q.zwart_geld ? ` + <b>${fmt(q.zwart_geld)}</b> zwart geld` : ''} — dat komt op jouw naam in het overzicht van de Boss. ${U.esc(t.user_name)} kan daarna pas na ${U.num(q.cooldown_uur)} uur een nieuw ticket maken.</p>
+      <p class="muted small">Voor de gangpot: <b>${U.num(q.mythisch_loods)} mythische</b>${q.wit_geld || !lijst ? ` + <b>${fmt(q.wit_geld)}</b> wit geld` : ''}${q.zwart_geld ? ` + <b>${fmt(q.zwart_geld)}</b> zwart geld` : ''} — dat komt op jouw naam in het overzicht van de Boss. ${U.esc(t.user_name)} kan daarna pas na ${U.num(q.cooldown_uur)} uur een nieuw ticket maken.</p>
       <div class="row-2"><button class="btn ghost" data-modal-close>Terug</button><button class="btn primary" id="fin-ok" disabled>${I('check', 14)} Ruil gedaan</button></div>`, modal => {
       const boxes = [...modal.querySelectorAll('[data-fin]')], ok = modal.querySelector('#fin-ok'), all = modal.querySelector('#fin-all');
       const sync = () => {
