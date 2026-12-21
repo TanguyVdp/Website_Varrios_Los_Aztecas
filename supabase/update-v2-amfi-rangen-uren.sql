@@ -3,7 +3,7 @@
 --   * Veteraan 22 → 20 · Coördinator 32 → 30 · Strateeg en hoger 42 → 40 mythische; 2 zijn voor de gangpot (was 3).
 --     Je mag je eigen aantal of een lager kiezen. Lager dan Veteraan (ook Broeder) = geen ticket meer.
 --   * Coke bladeren blijven 3 per amfetamine: 66 / 96 / 126. De boodschappenlijst rekent vanzelf mee.
---   * Een ticket maken kan enkel op maandag en donderdag van 12u tot 21u (Belgische tijd), voor iedereen.
+--   * Een ticket maken kan enkel op maandag en donderdag van 12u tot 21u (Belgische tijd). Enkel de gangpot mag altijd.
 --   * amfi_tags: wie in Discord getagd wil worden bij een nieuw ticket (knoppen "Tag mij" / "Geen tag" van de bot).
 -- Bestaande tickets houden hun oude voorwaarden. Vereist update-v2-amfi-zelf-inkopen.sql.
 -- Aantallen, standaardwaarden en uren gelijk houden met assets/js/core/amfi-logic.js.
@@ -62,7 +62,7 @@ begin
   v_min := case p_keer when 22 then 'veteraan' when 32 then 'coordinator' when 42 then 'strateeg' end;
   if v_min is null then raise exception 'TE_VEEL_KEER'; end if;
   if not (v_gp or v_user.is_owner or _amfi_rank_ok(v_user.rank, v_min)) then raise exception 'AMFI_RANG_TE_LAAG'; end if;
-  if not _amfi_open() then raise exception 'AMFI_GESLOTEN'; end if;   -- voor iedereen, ook eigenaar en gangpot
+  if not v_gp and not _amfi_open() then raise exception 'AMFI_GESLOTEN'; end if;   -- openingsuren: enkel de gangpot mag altijd
   if not v_gp and exists (select 1 from amfi_tickets where user_id = p_user_id and status in ('wachtrij','bezig')) then raise exception 'AL_OPEN_TICKET'; end if;
   v_basis := _amfi_basis();
   select max(afgerond_at) into v_last from amfi_tickets where user_id = p_user_id and status = 'klaar';

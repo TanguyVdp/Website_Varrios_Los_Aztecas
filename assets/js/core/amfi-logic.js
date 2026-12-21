@@ -25,7 +25,7 @@
     { aantal: 32, minRank: 'coordinator', label: 'Vanaf Coördinator' },
     { aantal: 42, minRank: 'strateeg',    label: 'Vanaf Strateeg' }
   ];
-  // openingsuren voor nieuwe tickets, voor iedereen (0 = zondag … 6 = zaterdag; tot = niet meer inbegrepen)
+  // openingsuren voor nieuwe tickets, voor iedereen behalve de gangpot (0 = zondag … 6 = zaterdag; tot = niet meer inbegrepen)
   // zelfde regel als _amfi_open() in de database — gelijk houden
   A.UREN = { dagen: [1, 4], van: 12, tot: 21, label: 'maandag en donderdag van 12u tot 21u' };
   const DAG = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
