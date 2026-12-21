@@ -27,13 +27,11 @@ jobs:
         with:
           node-version: 20
 
-      - name: Check wachtrij en meld klare zakjes
-        env:
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-        run: node .github/scripts/discord-notify.mjs
 
       # agenda-bot: nieuwe activiteiten posten, antwoorden bijhouden, herinneringen als tag in het agenda-kanaal (24u + 5u: geen antwoord, 2u: aanwezig)
       # (doet niets zolang de secrets niet ingesteld zijn; een fout hier stopt de zakjes-melding niet)
+      # Sinds 22/12/2026 draait de bot in Supabase (Edge Function discord-bot + klok/triggers, supabase/update-v2-discord-direct.sql).
+      # Zodra die klok loopt, doet deze stap niets meer behalve de kanaal-ID's/webhook doorgeven. cron-job.org mag dan uit.
       - name: Agenda-bot (Discord)
         continue-on-error: true
         env:
@@ -42,6 +40,7 @@ jobs:
           DISCORD_AGENDA_CHANNEL_ID: ${{ secrets.DISCORD_AGENDA_CHANNEL_ID }}
           DISCORD_MEDEDELINGEN_CHANNEL_ID: ${{ secrets.DISCORD_MEDEDELINGEN_CHANNEL_ID }}
           DISCORD_MEDEDELINGEN_ROLE_ID: ${{ secrets.DISCORD_MEDEDELINGEN_ROLE_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}   # zakjes klaar (vroeger discord-notify.mjs)
           DISCORD_AMFI_CHANNEL_ID: '1569308317237645342'   # lead-kanaal voor amfi-tickets (kanaal-ID is niet geheim)
           DISCORD_AFWEZIG_CHANNEL_ID: '1572374556838985820'   # #afwezigheid: meld-knop, meldingen en rol Afwezig
           DISCORD_AANWEZIG_ROLE_ID: '1573020053991989390'     # rol Aanwezig: iedereen (met Discord gekoppeld) die vandaag niet afwezig is
@@ -51,12 +50,12 @@ jobs:
           DISCORD_HUUR_TAG_ID: '1387964624401338428'          # wie getagd wordt als een huur afloopt (rol of persoon)
         # eerst de nieuwste state ophalen (een run die in de wachtrij stond, heeft anders een oude sollicitaties.json)
         run: |
-          git fetch -q origin main && git checkout origin/main -- .github/state/sollicitaties.json 2>/dev/null || true
+          git fetch -q origin main && git checkout origin/main -- .github/state/sollicitaties.json .github/state/discord-notified.json 2>/dev/null || true
           node .github/scripts/agenda-bot.mjs
 
       - name: Bewaar meld-status
         run: |
-          git add .github/state/discord-notified.json
+          git add .github/state/discord-notified.json 2>/dev/null || true
           git add .github/state/sollicitaties.json 2>/dev/null || true
           if ! git diff --cached --quiet; then
             git config user.name "wietloods-bot"

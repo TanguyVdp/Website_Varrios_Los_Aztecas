@@ -44,7 +44,8 @@ const DIRECT = typeof Deno !== 'undefined';   // true = Supabase Edge Function, 
 const ENV = DIRECT ? { ...Deno.env.toObject(), SUPABASE_SERVICE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') } : process.env;
 // kanaal- en rol-ID's: GitHub kent ze en zet ze in bot_direct.kanalen; de Edge Function leest ze daar (geen extra secrets nodig)
 const KANAAL_KEYS = ['DISCORD_AGENDA_CHANNEL_ID', 'DISCORD_MEDEDELINGEN_CHANNEL_ID', 'DISCORD_MEDEDELINGEN_ROLE_ID', 'DISCORD_AMFI_CHANNEL_ID',
-  'DISCORD_LEDENLIJST_CHANNEL_ID', 'DISCORD_AFWEZIG_CHANNEL_ID', 'DISCORD_AANWEZIG_ROLE_ID', 'DISCORD_AFWEZIG_ROLE_ID'];
+  'DISCORD_LEDENLIJST_CHANNEL_ID', 'DISCORD_AFWEZIG_CHANNEL_ID', 'DISCORD_AANWEZIG_ROLE_ID', 'DISCORD_AFWEZIG_ROLE_ID',
+  'DISCORD_LOODS_CHANNEL_ID', 'DISCORD_HUUR_CHANNEL_ID', 'DISCORD_HUUR_TAG_ID', 'DISCORD_SOLLI_CATEGORY_ID', 'DISCORD_WEBHOOK_URL', 'SITE_URL'];
 let SLEUTEL = null;   // enkel wie deze sleutel meestuurt (= de database) mag de Edge Function oproepen
 if (DIRECT) {
   const res = await fetch(`${ENV.SUPABASE_URL}/rest/v1/bot_direct?select=sleutel,kanalen`, { headers: { apikey: ENV.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${ENV.SUPABASE_SERVICE_KEY}` } });
@@ -177,6 +178,42 @@ function metAfwezig(events, rsvps, members, absences) {
 
 // wat er in een agenda-bericht kan wijzigen (antwoorden + "geplaatst door") — anders → bericht bijwerken
 const msgSig = msg => JSON.stringify([msg.embeds[0].fields, msg.embeds[0].footer]);
+
+// ---------- bestanden uit de repo (sollicitatie-tekst, rang-logo's): op GitHub van schijf, in Supabase van GitHub zelf ----------
+const REPO_RAW = 'https://raw.githubusercontent.com/TanguyVdp/Website_Varrios_Los_Aztecas/main/';
+async function repoBestand(pad, tekst = true) {   // pad vanaf de root van de repo, bv. '.github/assets/sollicitatie.md'
+  if (DIRECT) {
+    const res = await fetch(REPO_RAW + pad);
+    if (!res.ok) throw new Error(`${pad}: ${res.status}`);
+    return tekst ? res.text() : new Uint8Array(await res.arrayBuffer());
+  }
+  const { readFile } = await import('node:fs/promises');
+  return readFile(new URL(`../../${pad}`, import.meta.url), tekst ? 'utf8' : undefined);
+}
+const base64 = b => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
+
+// ---------- wat de bot al gedaan heeft (tabel bot_gemeld; vroeger bestanden in .github/state/) ----------
+// soort = 'zakjes' (loods_log-id's) of 'solli' (ticketkanalen). Geeft { lijst: Map(sleutel → ms) of null als nog leeg, zet(sleutels) }.
+// Op GitHub, zolang de tabel nog niet bestaat: het oude bestand; is de tabel er maar nog leeg, dan wordt ze gevuld uit het bestand.
+async function staat(soort, bestand, uitBestand, naarBestand) {
+  const zetDb = keys => keys.length ? sb('bot_gemeld?on_conflict=soort,sleutel', { method: 'POST', body: JSON.stringify(keys.map(sleutel => ({ soort, sleutel }))),
+    headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' } }) : null;
+  const leesBestand = async () => { try { return uitBestand(JSON.parse(await repoBestand(bestand))); } catch { return null; } };
+  let rijen;
+  try { rijen = await sb(`bot_gemeld?select=sleutel,at&soort=eq.${soort}`); }
+  catch (e) {
+    if (DIRECT) throw e;
+    let lijst = await leesBestand();   // SQL nog niet uitgevoerd: zoals vroeger
+    const { writeFile } = await import('node:fs/promises');
+    return { lijst, zet: async keys => { lijst = lijst || new Map(); keys.forEach(k => lijst.set(k, Date.now())); await writeFile(new URL(`../../${bestand}`, import.meta.url), naarBestand(lijst)); } };
+  }
+  let lijst = new Map(rijen.map(r => [r.sleutel, Date.parse(r.at)]));
+  if (!lijst.size && !DIRECT) {
+    const uit = await leesBestand();
+    if (uit && uit.size) { await zetDb([...uit.keys()]); lijst = uit; console.log(`${soort}: ${uit.size} gemelde overgezet naar de database.`); }
+  }
+  return { lijst: lijst.size ? lijst : null, zet: zetDb };
+}
 
 // ---------- tijd: altijd Belgische tijd, waar de code ook draait (Supabase staat op UTC) ----------
 const dkey = d => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Brussels' });
@@ -610,14 +647,13 @@ async function rangEmojis() {
   const app = await discord('/applications/@me');
   const have = (await discord(`/applications/${app.id}/emojis`)).items || [];
   const out = {};
-  const { readFile } = await import('node:fs/promises');
   for (const [id] of RANGEN) {
     const name = `vla_${id}`;
     let e = have.find(x => x.name === name);
     if (!e) {
       try {
-        const png = await readFile(new URL(`../assets/rangen/${id}.png`, import.meta.url));
-        e = await discord(`/applications/${app.id}/emojis`, 'POST', { name, image: `data:image/png;base64,${png.toString('base64')}` });
+        const png = await repoBestand(`.github/assets/rangen/${id}.png`, false);
+        e = await discord(`/applications/${app.id}/emojis`, 'POST', { name, image: `data:image/png;base64,${base64(png)}` });
         console.log(`Rang-emoji geüpload: ${name}`);
       } catch (err) { console.log(`Rang-emoji ${name}: ${err.message}`); }
     }
@@ -919,29 +955,25 @@ function stukken(tekst, max = 1900) {   // Discord: max 2000 tekens per bericht 
   return out;
 }
 async function sollicitaties() {
-  const { readFile } = await import('node:fs/promises');
-  let tekst;
-  try { tekst = (await readFile(SOLLI_FILE, 'utf8')).trim(); } catch { console.log(`Sollicitaties: ${SOLLI_FILE} ontbreekt — overgeslagen.`); return; }
-  if (!tekst) return;
   const { channels } = await server();
   const vast = String(ENV.DISCORD_SOLLI_CATEGORY_ID || '').trim();
   const cat = vast || (channels.find(c => c.type === 4 && /sollicitatie\s*ticket/i.test(kanaalNaam(c.name))) || {}).id;
   if (!cat) { console.log('Sollicitaties: geen categorie "Sollicitatie ticket" gevonden — overgeslagen.'); return; }
   const nieuw = channels.filter(c => c.type === 0 && c.parent_id === cat && Date.now() - kanaalTijd(c.id) < 48 * HOUR);
-  // in welke tickets de vragen al staan, wordt bijgehouden in SOLLI_STATE (gecommit door de workflow): zo wordt er
-  // maar 1× gepost, ook als de bot de berichtgeschiedenis van het kanaal niet mag lezen (dan geeft Discord een lege lijst)
-  const { writeFile } = await import('node:fs/promises');
-  let gedaan = null;
-  try { gedaan = JSON.parse(await readFile(SOLLI_STATE, 'utf8')); } catch { /* eerste keer */ }
-  if (!gedaan) {   // eerste keer: alle bestaande tickets als gedaan markeren, niets posten
-    gedaan = Object.fromEntries(nieuw.map(c => [c.id, Date.now()]));
-    await writeFile(SOLLI_STATE, JSON.stringify(gedaan, null, 2) + '\n');
+  // in welke tickets de vragen al staan (tabel bot_gemeld, soort 'solli'): zo wordt er maar 1× gepost, ook als de bot
+  // de berichtgeschiedenis van het kanaal niet mag lezen (dan geeft Discord een lege lijst)
+  const st = await staat('solli', SOLLI_STATE, o => new Map(Object.entries(o || {})),
+    m => JSON.stringify(Object.fromEntries([...m].filter(([, t]) => Date.now() - t < 14 * 24 * HOUR)), null, 2) + '\n');
+  if (!st.lijst) {   // eerste keer: alle bestaande tickets als gedaan markeren, niets posten
+    await st.zet(['_start', ...nieuw.map(c => c.id)]);   // _start: ook zonder tickets weten we dat het bijhouden loopt
     console.log(`Sollicitaties: bijhouden gestart (${nieuw.length} bestaande tickets overgeslagen).`);
     return;
   }
-  if (!nieuw.length) return;
-  for (const id of Object.keys(gedaan)) if (Date.now() - gedaan[id] > 14 * 24 * HOUR) delete gedaan[id];
-  const bewaar = () => writeFile(SOLLI_STATE, JSON.stringify(gedaan, null, 2) + '\n');
+  const gedaan = Object.fromEntries(st.lijst);
+  if (nieuw.every(c => gedaan[c.id])) return;
+  let tekst;   // pas ophalen als er echt een nieuw ticket is (de klok kijkt elke 20 s)
+  try { tekst = (await repoBestand(SOLLI_FILE)).trim(); } catch { console.log(`Sollicitaties: ${SOLLI_FILE} ontbreekt — overgeslagen.`); return; }
+  if (!tekst) return;
   const ik = await discord('/users/@me');
   // {rol:Naam} in de tekst → echte rol-tag (bv. {rol:Ticket Support} → @Ticket Support)
   const rolIds = [];
@@ -968,12 +1000,12 @@ async function sollicitaties() {
     }
     if (gedaan[ch.id]) continue;
     if (!berichten.length) console.log(`Sollicitaties: kan de berichten in #${ch.name} niet lezen — geef de bot "Berichtgeschiedenis lezen" (anders geen tag van de sollicitant).`);
-    if (van_mij.length || berichten.some(m => SOLLI_KLAAR.test(m.content || ''))) { gedaan[ch.id] = Date.now(); await bewaar(); continue; }
+    if (van_mij.length || berichten.some(m => SOLLI_KLAAR.test(m.content || ''))) { gedaan[ch.id] = Date.now(); await st.zet([ch.id]); continue; }
     // wie het ticket opende: de getagde persoon in het eerste bericht van Ticket Tool
     const eerste = berichten.filter(m => m.author && m.author.bot && m.mentions && m.mentions.length).pop();
     const wie = eerste ? eerste.mentions.find(u => !u.bot) : null;
     const delen = stukken(tekst);
-    gedaan[ch.id] = Date.now(); await bewaar();   // eerst bewaren: liever 1× te weinig dan elke run opnieuw
+    gedaan[ch.id] = Date.now(); await st.zet([ch.id]);   // eerst bewaren: liever 1× te weinig dan elke run opnieuw
     for (let i = 0; i < delen.length; i++) {
       await discord(`/channels/${ch.id}/messages`, 'POST', {
         content: (i === 0 && wie ? `<@${wie.id}>\n` : '') + delen[i],
@@ -1229,9 +1261,113 @@ async function wietHuurKanaal() {
   }
 }
 
+// ---------- zakjes klaar (Wiet loods): melding via de webhook als iemands inleg verwerkt is ----------
+// Vroeger .github/scripts/discord-notify.mjs. Leest de wachtrij exact zoals de site (App.L in assets/js/core/loods-logic.js:
+// computeQueueTimeline, buildPostCutoverLog) — hou deze kopie gelijk. Server-restarts in Belgische tijd.
+// Gepauzeerd: de klok staat stil op paused_at (zoals de site). Wat al gemeld is: bot_gemeld, soort 'zakjes'.
+const RATIO_IN = 2, LEGACY_RATIO_IN = 3;
+const RESTART_WINDOWS = [['07:58', '08:03'], ['11:58', '12:03'], ['17:58', '18:03']];
+function blackoutOverlap(start, end) {
+  let best = null;
+  for (let dag = -1; dag <= 2; dag++) {
+    const d = dkey(new Date(start.getTime() + dag * 24 * HOUR));
+    for (const [van, tot] of RESTART_WINDOWS) {
+      const ws = belgisch(`${d}T${van}:00`), we = belgisch(`${d}T${tot}:00`);
+      if (ws < end && we > start && (!best || ws < best.start)) best = { start: ws, end: we };
+    }
+  }
+  return best;
+}
+function scheduleBatch(startDate, batchMinutes) {
+  let start = new Date(startDate);
+  for (;;) {
+    const end = new Date(start.getTime() + batchMinutes * 60000);
+    const overlap = blackoutOverlap(start, end);
+    if (!overlap) return { start, end };
+    start = new Date(overlap.end);
+  }
+}
+function computeQueueTimeline(log, batchSize, batchMinutes, offsetMinutes) {
+  batchSize = batchSize || 5; batchMinutes = batchMinutes || 1;
+  const offsetMs = (offsetMinutes || 0) * 60000;
+  const deposits = log.filter(e => e.type === 'inleg' && e.zakjes_delta > 0).slice().sort((a, b) => new Date(a.ts) - new Date(b.ts));
+  const units = [];
+  deposits.forEach((e, di) => { for (let i = 0; i < e.zakjes_delta; i++) units.push({ depositIndex: di, depositTs: new Date(e.ts) }); });
+  const batches = [];
+  for (let i = 0; i < units.length; i += batchSize) batches.push(units.slice(i, i + batchSize));
+  let freeAt = null;
+  const perDeposit = new Map();
+  batches.forEach(batch => {
+    const eligible = new Date(Math.max(...batch.map(u => u.depositTs.getTime())) + offsetMs);
+    const { start, end } = scheduleBatch(freeAt && freeAt > eligible ? freeAt : eligible, batchMinutes);
+    freeAt = end;
+    batch.forEach(u => {
+      if (!perDeposit.has(u.depositIndex)) perDeposit.set(u.depositIndex, { logId: deposits[u.depositIndex].id, userName: deposits[u.depositIndex].user_name, zakjes: 0, start, end });
+      const d = perDeposit.get(u.depositIndex);
+      d.zakjes += 1;
+      if (start < d.start) d.start = start;
+      if (end > d.end) d.end = end;
+    });
+  });
+  return { deposits: [...perDeposit.values()] };
+}
+function buildPostCutoverLog(fullLog, users, cutoverAtIso) {
+  if (!cutoverAtIso) return fullLog;
+  const cutoverAt = new Date(cutoverAtIso);
+  const legacyLeft = new Map(users.map(u => [u.id, (u.legacy_zakjes || 0) * LEGACY_RATIO_IN]));
+  const trimmed = [];
+  fullLog.filter(e => e.type === 'inleg' && e.zakjes_delta > 0).slice().sort((a, b) => new Date(a.ts) - new Date(b.ts)).forEach(d => {
+    const left = legacyLeft.has(d.user_id) ? legacyLeft.get(d.user_id) : 0;
+    const consumed = Math.min(d.amount, left);
+    if (legacyLeft.has(d.user_id)) legacyLeft.set(d.user_id, left - consumed);
+    const remainingAmount = d.amount - consumed;
+    if (remainingAmount <= 0) return;
+    const remainingZakjes = Math.floor(remainingAmount / RATIO_IN);
+    if (remainingZakjes <= 0) return;
+    trimmed.push({ ...d, amount: remainingAmount, zakjes_delta: remainingZakjes, ts: new Date(d.ts) < cutoverAt ? cutoverAt.toISOString() : d.ts });
+  });
+  return trimmed;
+}
+async function zakjes() {
+  const webhook = String(ENV.DISCORD_WEBHOOK_URL || '').trim();
+  if (!webhook) return;
+  const [log, baselineRows, users] = await Promise.all([
+    sb('loods_log?select=id,type,ts,user_id,user_name,zakjes_delta,amount&type=eq.inleg&order=ts.asc'),
+    sb('loods_baseline?select=offset_minutes,batch_size,batch_minutes,paused,paused_at,ratio_cutover_at'),
+    sb('users?select=id,name,discord_id,legacy_zakjes')
+  ]);
+  const baseline = baselineRows[0] || { offset_minutes: 0, batch_size: 5, batch_minutes: 1 };
+  const discordByName = new Map(users.map(u => [u.name.toLowerCase(), u.discord_id]));
+  const result = computeQueueTimeline(buildPostCutoverLog(log, users, baseline.ratio_cutover_at), baseline.batch_size, baseline.batch_minutes, baseline.offset_minutes);
+  const now = baseline.paused && baseline.paused_at ? new Date(baseline.paused_at) : new Date();
+  const ready = result.deposits.filter(d => d.end <= now);
+  const st = await staat('zakjes', '.github/state/discord-notified.json', o => new Map((o.notifiedLogIds || []).map(id => [id, 0])),
+    m => JSON.stringify({ notifiedLogIds: [...m.keys()] }, null, 2) + '\n');
+  if (!st.lijst) {   // eerste keer: bestaande geschiedenis niet melden
+    await st.zet(['_start', ...ready.map(d => d.logId)]);   // _start: ook zonder inleggen weten we dat het bijhouden loopt
+    console.log(`Zakjes: bijhouden gestart (${ready.length} bestaande inleggen overgeslagen).`);
+    return;
+  }
+  if (baseline.paused) return;
+  for (const d of ready.filter(d => !st.lijst.has(d.logId))) {
+    const discordId = discordByName.get(d.userName.toLowerCase());
+    const mention = discordId ? `<@${discordId}>` : `**${d.userName}**`;
+    const klok = t => t.toLocaleTimeString('nl-BE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Brussels' });
+    const dag = t => t.toLocaleDateString('nl-BE', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Brussels' });
+    const content = `${mention} je zakjes zijn klaar! Verwerkt van **${klok(d.start)}** tot **${klok(d.end)}** (${dag(d.start)}). Je kan nu **${d.zakjes} zakje${d.zakjes === 1 ? '' : 's'}** ophalen.`;
+    const res = await fetch(webhook, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content, username: 'Wietloods', allowed_mentions: { parse: ['users'] } }) });
+    if (!res.ok) throw new Error(`Discord webhook faalde: ${res.status} ${await res.text()}`);
+    await st.zet([d.logId]);
+    console.log(`Zakjes gemeld: ${d.userName} — ${d.zakjes} zakjes.`);
+  }
+}
+
 // ---------- uitvoeren ----------
 // onderdelen die de database meteen kan starten (namen = die in de triggers van update-v2-discord-direct.sql)
-const TAKEN = { agenda: main, mededelingen: notices, amfi, leden: ledenlijst, afwezig: afwezigheid };
+// + de klok in Supabase (pg_cron) start elke minuut alles en elke 20 s zakjes + sollicitaties
+const TAKEN = { agenda: main, mededelingen: notices, amfi, leden: ledenlijst, afwezig: afwezigheid,
+  zakjes, sollicitaties, loods: loodsMissies, huur: wietHuur };
 const slaap = ms => new Promise(r => setTimeout(r, ms));
 
 // één onderdeel tegelijk: GitHub en de Edge Function mogen niet samen hetzelfde posten.
@@ -1269,17 +1405,21 @@ if (DIRECT) {
     if (req.headers.get('x-bot-sleutel') !== SLEUTEL) return new Response('geen toegang', { status: 401 });
     const body = await req.json().catch(() => ({}));
     const taken = [...new Set(Array.isArray(body.taken) ? body.taken : [])].filter(t => Object.hasOwn(TAKEN, t));
-    const werk = voerUit(taken.map(metSlot));
+    // klok: na een geslaagde ronde onthouden, dan weet GitHub dat het niets meer hoeft te doen
+    const werk = voerUit(taken.map(metSlot)).then(goed => body.klok && goed &&
+      sbUpdate('bot_direct', 'id=eq.true', { laatste_klok: new Date().toISOString() }).catch(e => console.log(`klok: ${e.message}`)));
     if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime.waitUntil) EdgeRuntime.waitUntil(werk); else await werk;
     return new Response(JSON.stringify({ taken }), { status: 202, headers: { 'Content-Type': 'application/json' } });
   });
 } else {
-  // kanaal-ID's doorgeven aan de Edge Function (enkel als er iets veranderde)
+  // GitHub: kanaal-ID's doorgeven aan Supabase, en zolang de klok in Supabase nog niet loopt (SQL/functie nog niet klaar) alles zelf doen
+  let supabaseDoetHet = false;
   try {
     const kanalen = Object.fromEntries(KANAAL_KEYS.map(k => [k, String(ENV[k] || '').trim()]).filter(([, v]) => v));
-    const [rij] = await sb('bot_direct?select=kanalen');
+    const [rij] = await sb('bot_direct?select=kanalen,laatste_klok');
     if (rij && KANAAL_KEYS.some(k => (rij.kanalen || {})[k] !== kanalen[k])) { await sbUpdate('bot_direct', 'id=eq.true', { kanalen }); console.log('Direct: kanalen doorgegeven.'); }
-  } catch (e) { console.log('Direct posten staat nog niet aan: voer supabase/update-v2-discord-direct.sql uit in Supabase.'); }
-  const goed = await voerUit([...Object.keys(TAKEN).map(metSlot), sollicitaties(), loodsMissies(), wietHuur()]);
-  if (!goed) process.exit(1);
+    supabaseDoetHet = !!(rij && rij.laatste_klok && Date.now() - Date.parse(rij.laatste_klok) < 5 * 60000);
+  } catch (e) { console.log('Supabase doet het nog niet: voer supabase/update-v2-discord-direct.sql uit en deploy de functie discord-bot.'); }
+  if (supabaseDoetHet) console.log('De bot draait in Supabase (klok liep < 5 min geleden) — GitHub doet niets. Zet cron-job.org gerust uit.');
+  else if (!await voerUit(Object.keys(TAKEN).map(metSlot))) process.exit(1);
 }
