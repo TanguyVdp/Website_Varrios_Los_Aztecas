@@ -357,7 +357,7 @@
       if (!App.hasAccess(u, 'amfi')) throw E('GEEN_TOEGANG');
       if (variant !== AM.ACTIEF) throw E('ONGELDIGE_LEVERING');
       if (!AM.matenVoor(u).some(m => m.aantal === aantal)) throw E('AMFI_RANG_TE_LAAG');
-      if (!AM.isOpen()) throw E('AMFI_GESLOTEN');
+      if (!L.isGangpot(u) && !AM.isOpen()) throw E('AMFI_GESLOTEN');
       if (!L.isGangpot(u) && AM.cooldownUntil(state.tickets, u.id, state.settings.amfi)) throw E('AMFI_COOLDOWN');
       const quote = AM.quote(state.settings.amfi, variant, aantal);
       // de database vult ticketnummer en plaats in de wachtrij in

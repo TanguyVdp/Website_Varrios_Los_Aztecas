@@ -22,8 +22,9 @@
 
   // cooldown van de ingelogde persoon (null = mag een ticket maken) — ook gebruikt in de lobby
   App.amfiCooldown = ctx => ctx.me && !isGp(ctx) ? AM.cooldownUntil(ctx.state.tickets, ctx.me.id, ctx.state.settings.amfi) : null;
-  // vanaf wanneer mag je een ticket maken: cooldown + openingsuren samen (null = nu meteen)
+  // vanaf wanneer mag je een ticket maken: cooldown + openingsuren samen (null = nu meteen; de gangpot mag altijd)
   App.amfiVanaf = ctx => {
+    if (isGp(ctx)) return null;
     const cd = App.amfiCooldown(ctx);
     return cd || !AM.isOpen() ? AM.volgendOpen(cd || Date.now()) : null;
   };

@@ -530,7 +530,7 @@
       if (!App.hasAccess(u, 'amfi')) throw E('GEEN_TOEGANG');
       if (variant !== AM.ACTIEF) throw E('ONGELDIGE_LEVERING');
       if (!AM.matenVoor(u).some(m => m.aantal === aantal)) throw E('AMFI_RANG_TE_LAAG');
-      if (!AM.isOpen()) throw E('AMFI_GESLOTEN');
+      if (!L.isGangpot(u) && !AM.isOpen()) throw E('AMFI_GESLOTEN');
       // de gangpot (Boss die als gangpot werkt): onbeperkt tickets, geen cooldown
       if (!L.isGangpot(u) && state.tickets.some(t => t.user_id === u.id && AM.OPEN(t.status))) throw E('AL_OPEN_TICKET');
       if (!L.isGangpot(u) && AM.cooldownUntil(state.tickets, u.id, state.settings.amfi)) throw E('AMFI_COOLDOWN');
