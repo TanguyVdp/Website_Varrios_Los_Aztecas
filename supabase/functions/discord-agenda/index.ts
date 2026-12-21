@@ -690,22 +690,16 @@ Deno.serve(async (req) => {
       const van = parseDag(val("van")), tot = parseDag(val("tot"));
       const fout = (m: string) => json({ type: 7, data: { content: `⚠️ ${m}\nKlik opnieuw op **Afwezigheid melden** om het nog eens te proberen.`, components: [] } });
       if (!van || !tot) return fout("Ik begrijp de datum niet. Schrijf ze als dag/maand, bv. 24/11.");
-      const { data: id, error } = await sb.rpc("fn_add_absence", { p_user_id: user.id, p_van: van, p_tot: tot, p_reden: reden, p_toelichting: val("toelichting") || null });
+      const { error } = await sb.rpc("fn_add_absence", { p_user_id: user.id, p_van: van, p_tot: tot, p_reden: reden, p_toelichting: val("toelichting") || null });
       if (error) {
         const code = Object.keys(AFW_FOUT).find((k) => error.message.includes(k));
         return fout(code ? AFW_FOUT[code] : "Er ging iets mis: " + error.message);
       }
-      const { data: a } = await sb.from("absences").select("*").eq("id", id).maybeSingle();
-      if (a && BOT_TOKEN && i.channel_id) {
-        const msg = absenceMessage(a, discordId);
-        const res = await discord(`/channels/${i.channel_id}/messages`, "POST", msg);
-        const sent = res && res.ok ? await res.json() : null;
-        if (sent) await sb.from("absence_discord").insert({ absence_id: a.id, channel_id: i.channel_id, message_id: sent.id, sig: absenceSig(msg) });
-      }
+      // het bericht in het kanaal post de bot zelf (functie discord-bot, meteen gestart door de database) — hier ook posten gaf dubbels
       const nu = vandaag();
       return json({ type: 7, data: { components: [], content:
         `✅ Bedankt, ${user.name}! Je afwezigheid van **${datumBE(van)}** tot en met **${datumBE(tot)}** is gemeld en staat ook op de site.\n` +
-        (van <= nu ? "Je krijgt binnen een paar minuten de rol **Afwezig**." : `Vanaf ${datumBE(van)} krijg je automatisch de rol **Afwezig**.`) +
+        (van <= nu ? "Je krijgt meteen de rol **Afwezig**." : `Vanaf ${datumBE(van)} krijg je automatisch de rol **Afwezig**.`) +
         " Na de einddatum verdwijnt die vanzelf." } });
     }
     // 4. Lead keurt goed / af: eerst een venster om eventueel iets bij te schrijven
