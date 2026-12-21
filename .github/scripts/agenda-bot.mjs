@@ -31,10 +31,32 @@
 // DISCORD_MEDEDELINGEN_CHANNEL_ID — zonder dat kanaal worden mededelingen gewoon overgeslagen).
 // Ontbreekt er één van de verplichte, dan doet dit script niets (zodat de zakjes-melding gewoon blijft werken).
 // buildMessage() is een kopie van die in de Edge Function — hou ze gelijk.
+//
+// DIRECT: dit bestand draait op twee plaatsen met exact dezelfde code (na een wijziging: kopieer het naar
+// supabase/functions/discord-bot/index.ts en deploy die functie opnieuw):
+//  - GitHub Actions, elke ~2 min: alles (reserve + wat op tijd loopt: herinneringen, sollicitaties, loods, verhuur);
+//  - Supabase Edge Function "discord-bot": de database roept ze meteen op als er iets wijzigt (triggers in
+//    supabase/update-v2-discord-direct.sql) en ze voert enkel de onderdelen uit die geraakt zijn.
+// Een slot per onderdeel (fn_bot_slot) zorgt dat ze nooit tegelijk hetzelfde posten.
 // ============================================================
 
-const { SUPABASE_URL, SUPABASE_SERVICE_KEY, DISCORD_BOT_TOKEN, DISCORD_AGENDA_CHANNEL_ID, DISCORD_MEDEDELINGEN_CHANNEL_ID, DISCORD_AMFI_CHANNEL_ID } = process.env;
-const SITE_URL = (process.env.SITE_URL || 'https://tanguyvdp.github.io/Website_Varrios_Los_Aztecas/').replace(/\/?$/, '/');
+const DIRECT = typeof Deno !== 'undefined';   // true = Supabase Edge Function, false = GitHub Actions
+const ENV = DIRECT ? { ...Deno.env.toObject(), SUPABASE_SERVICE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') } : process.env;
+// kanaal- en rol-ID's: GitHub kent ze en zet ze in bot_direct.kanalen; de Edge Function leest ze daar (geen extra secrets nodig)
+const KANAAL_KEYS = ['DISCORD_AGENDA_CHANNEL_ID', 'DISCORD_MEDEDELINGEN_CHANNEL_ID', 'DISCORD_MEDEDELINGEN_ROLE_ID', 'DISCORD_AMFI_CHANNEL_ID',
+  'DISCORD_LEDENLIJST_CHANNEL_ID', 'DISCORD_AFWEZIG_CHANNEL_ID', 'DISCORD_AANWEZIG_ROLE_ID', 'DISCORD_AFWEZIG_ROLE_ID'];
+let SLEUTEL = null;   // enkel wie deze sleutel meestuurt (= de database) mag de Edge Function oproepen
+if (DIRECT) {
+  const res = await fetch(`${ENV.SUPABASE_URL}/rest/v1/bot_direct?select=sleutel,kanalen`, { headers: { apikey: ENV.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${ENV.SUPABASE_SERVICE_KEY}` } });
+  const [rij] = res.ok ? await res.json() : [];
+  if (!rij || !rij.sleutel || !(rij.kanalen || {}).DISCORD_AGENDA_CHANNEL_ID || !ENV.DISCORD_BOT_TOKEN) {
+    throw new Error('Nog niet klaar: voer supabase/update-v2-discord-direct.sql uit en wacht tot de bot op GitHub 1x gelopen heeft (die vult de kanalen in).');
+  }
+  SLEUTEL = rij.sleutel;
+  for (const k of KANAAL_KEYS) if (rij.kanalen[k]) ENV[k] = rij.kanalen[k];
+}
+const { SUPABASE_URL, SUPABASE_SERVICE_KEY, DISCORD_BOT_TOKEN, DISCORD_AGENDA_CHANNEL_ID, DISCORD_MEDEDELINGEN_CHANNEL_ID, DISCORD_AMFI_CHANNEL_ID } = ENV;
+const SITE_URL = (ENV.SITE_URL || 'https://tanguyvdp.github.io/Website_Varrios_Los_Aztecas/').replace(/\/?$/, '/');
 if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY || !DISCORD_BOT_TOKEN || !DISCORD_AGENDA_CHANNEL_ID) {
   console.log('Agenda-bot nog niet ingesteld (secrets ontbreken) — overgeslagen.');
   process.exit(0);
@@ -156,10 +178,12 @@ function metAfwezig(events, rsvps, members, absences) {
 // wat er in een agenda-bericht kan wijzigen (antwoorden + "geplaatst door") — anders → bericht bijwerken
 const msgSig = msg => JSON.stringify([msg.embeds[0].fields, msg.embeds[0].footer]);
 
-// ---------- tijd (TZ=Europe/Brussels in de workflow) ----------
-const dkey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// ---------- tijd: altijd Belgische tijd, waar de code ook draait (Supabase staat op UTC) ----------
+const dkey = d => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Brussels' });
+const tzVerschil = ms => Date.parse(new Date(ms).toLocaleString('sv-SE', { timeZone: 'Europe/Brussels' }).replace(' ', 'T') + 'Z') - Math.floor(ms / 1000) * 1000;
+const belgisch = tekst => { const utc = Date.parse(tekst + 'Z'); return new Date(utc - tzVerschil(utc - tzVerschil(utc))); };
 // zonder uur rekenen we met 12u00
-const startOf = ev => new Date(`${ev.datum}T${ev.tijd || '12:00'}:00`);
+const startOf = ev => belgisch(`${ev.datum}T${ev.tijd || '12:00'}:00`);
 
 // herinneringen: [kolom in agenda_discord, uren voor de start, wie getagd wordt]
 const REMINDERS = [['reminded_24', 24, 'open'], ['reminded_5', 5, 'open'], ['reminded_2', 2, 'aanwezig']];
@@ -392,7 +416,7 @@ const SOORT = {
   belangrijk: { label: 'Belangrijke mededeling', emoji: '⚠️', color: 0xf0b24e },
   dringend:   { label: 'Dringende mededeling',  emoji: '🚨', color: 0xef4444 }
 };
-const ROLE_ID = String(process.env.DISCORD_MEDEDELINGEN_ROLE_ID || '').trim();
+const ROLE_ID = String(ENV.DISCORD_MEDEDELINGEN_ROLE_ID || '').trim();
 // Components V2: [tag] + kader (kleur van de soort) met banner per soort (assets/img/discord/), titel, tekst,
 // lijn, wie/wanneer met de knop naar de lobby ernaast
 function noticeComponents(n, s, ping) {
@@ -612,7 +636,7 @@ const server = () => serverInfo || (serverInfo = (async () => {
 const kanaalNaam = n => String(n || '').normalize('NFKC');
 // kanaal-ID uit een secret, of anders het tekstkanaal waarvan de naam past bij re
 async function kanaalOpNaam(envNaam, re) {
-  const vast = String(process.env[envNaam] || '').trim();
+  const vast = String(ENV[envNaam] || '').trim();
   if (vast) return vast;
   const c = (await server()).channels.find(ch => ch.type === 0 && re.test(kanaalNaam(ch.name)));
   return c ? c.id : null;
@@ -845,12 +869,12 @@ async function afwRollen(absences, users) {
   const rollen = await discord(`/guilds/${guildId}/roles`);
   // op ID (DISCORD_AFWEZIG_ROLE_ID / DISCORD_AANWEZIG_ROLE_ID in de workflow), anders op naam
   const rol = (env, naam) => {
-    const id = String(process.env[env] || '').trim();
+    const id = String(ENV[env] || '').trim();
     return (id && rollen.find(r => r.id === id)) || rollen.find(r => r.name.trim().toLowerCase().includes(naam));
   };
   let afw = rol('DISCORD_AFWEZIG_ROLE_ID', 'afwezig');
   const aanw = rol('DISCORD_AANWEZIG_ROLE_ID', 'aanwezig');
-  if (process.env.DISCORD_AANWEZIG_ROLE_ID && !aanw) console.log('Rol "Aanwezig" met dat ID niet gevonden op de server.');
+  if (ENV.DISCORD_AANWEZIG_ROLE_ID && !aanw) console.log('Rol "Aanwezig" met dat ID niet gevonden op de server.');
   if (!afw) {
     afw = await discord(`/guilds/${guildId}/roles`, 'POST', { name: 'Afwezig', color: 0x95a5a6, mentionable: false, hoist: false });
     console.log('Rol "Afwezig" aangemaakt.');
@@ -900,7 +924,7 @@ async function sollicitaties() {
   try { tekst = (await readFile(SOLLI_FILE, 'utf8')).trim(); } catch { console.log(`Sollicitaties: ${SOLLI_FILE} ontbreekt — overgeslagen.`); return; }
   if (!tekst) return;
   const { channels } = await server();
-  const vast = String(process.env.DISCORD_SOLLI_CATEGORY_ID || '').trim();
+  const vast = String(ENV.DISCORD_SOLLI_CATEGORY_ID || '').trim();
   const cat = vast || (channels.find(c => c.type === 4 && /sollicitatie\s*ticket/i.test(kanaalNaam(c.name))) || {}).id;
   if (!cat) { console.log('Sollicitaties: geen categorie "Sollicitatie ticket" gevonden — overgeslagen.'); return; }
   const nieuw = channels.filter(c => c.type === 0 && c.parent_id === cat && Date.now() - kanaalTijd(c.id) < 48 * HOUR);
@@ -1025,7 +1049,7 @@ function loodsMessage(datum, missies, base, open = true, geld = []) {
   };
 }
 async function loodsMissies() {
-  const kanaal = String(process.env.DISCORD_LOODS_CHANNEL_ID || '').trim();
+  const kanaal = String(ENV.DISCORD_LOODS_CHANNEL_ID || '').trim();
   if (!kanaal) return;
   let posts;
   try { posts = await sb('loods_discord?select=*&order=datum.desc&limit=14'); }
@@ -1083,8 +1107,8 @@ async function loodsMissies() {
 // lid → toegang Wiet loods terug zoals voor de huur) en de bot zet "Huur afgelopen" in het kanaal met een tag van
 // DISCORD_HUUR_TAG_ID (standaard 1387964624401338428; rol of persoon, wordt zelf herkend). Tabel wiet_huur
 // (supabase/update-v2-wiet-huur.sql). huurPanel() en huurLog() zijn kopieën van die in de Edge Function — hou ze gelijk.
-const HUUR_KANAAL = String(process.env.DISCORD_HUUR_CHANNEL_ID || '1537836804101775503').trim();
-const HUUR_TAG = String(process.env.DISCORD_HUUR_TAG_ID || '1387964624401338428').trim();
+const HUUR_KANAAL = String(ENV.DISCORD_HUUR_CHANNEL_ID || '1537836804101775503').trim();
+const HUUR_TAG = String(ENV.DISCORD_HUUR_TAG_ID || '1387964624401338428').trim();
 const unix = iso => Math.floor(new Date(iso).getTime() / 1000);
 function huurPanel(actief, nu = Date.now()) {
   const lijst = [...actief].sort((a, b) => new Date(a.tot).getTime() - new Date(b.tot).getTime());
@@ -1205,7 +1229,57 @@ async function wietHuurKanaal() {
   }
 }
 
-// agenda, mededelingen, amfi, leden-lijst, afwezigheid, sollicitaties, loods en verhuur los van elkaar: een fout in het ene stopt het andere niet
-const results = await Promise.allSettled([main(), notices(), amfi(), ledenlijst(), afwezigheid(), sollicitaties(), loodsMissies(), wietHuur()]);
-results.forEach(r => { if (r.status === 'rejected') console.error(r.reason); });
-if (results.some(r => r.status === 'rejected')) process.exit(1);
+// ---------- uitvoeren ----------
+// onderdelen die de database meteen kan starten (namen = die in de triggers van update-v2-discord-direct.sql)
+const TAKEN = { agenda: main, mededelingen: notices, amfi, leden: ledenlijst, afwezig: afwezigheid };
+const slaap = ms => new Promise(r => setTimeout(r, ms));
+
+// één onderdeel tegelijk: GitHub en de Edge Function mogen niet samen hetzelfde posten.
+// fn_bot_slot geeft 'ok' (jij mag), 'wacht' (bezet, jij bent de volgende) of 'weg' (er wacht al iemand, die neemt jouw wijziging mee).
+async function metSlot(naam) {
+  const id = crypto.randomUUID();
+  const rpc = (fn, body) => sb(`rpc/${fn}`, { method: 'POST', body: JSON.stringify(body) });
+  const einde = Date.now() + 100000;
+  for (;;) {
+    let stand;
+    try { stand = await rpc('fn_bot_slot', { p_taak: naam, p_id: id, p_wachten: DIRECT }); }
+    catch (e) {
+      if (DIRECT || !/PGRST202|42883/.test(e.message)) throw e;
+      return TAKEN[naam]();   // GitHub, en de SQL is nog niet uitgevoerd: gewoon zoals vroeger
+    }
+    if (stand === 'ok') break;
+    if (stand === 'weg' || Date.now() > einde) { console.log(`${naam}: al bezig — overgeslagen.`); return; }
+    await slaap(500);
+  }
+  try { await TAKEN[naam](); }
+  finally { await rpc('fn_bot_slot_vrij', { p_taak: naam, p_id: id }).catch(e => console.log(`${naam}: slot vrijgeven: ${e.message}`)); }
+}
+// los van elkaar: een fout in het ene stopt het andere niet
+async function voerUit(lijst) {
+  serverInfo = null;   // kanalen/server elke ronde opnieuw ophalen
+  const results = await Promise.allSettled(lijst);
+  results.forEach(r => { if (r.status === 'rejected') console.error(r.reason); });
+  return results.every(r => r.status === 'fulfilled');
+}
+
+if (DIRECT) {
+  // de database stuurt { taken: ['amfi', …] }; meteen antwoorden, het werk loopt op de achtergrond verder
+  Deno.serve(async req => {
+    if (req.method !== 'POST') return new Response('Varrios discord-bot');
+    if (req.headers.get('x-bot-sleutel') !== SLEUTEL) return new Response('geen toegang', { status: 401 });
+    const body = await req.json().catch(() => ({}));
+    const taken = [...new Set(Array.isArray(body.taken) ? body.taken : [])].filter(t => Object.hasOwn(TAKEN, t));
+    const werk = voerUit(taken.map(metSlot));
+    if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime.waitUntil) EdgeRuntime.waitUntil(werk); else await werk;
+    return new Response(JSON.stringify({ taken }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+  });
+} else {
+  // kanaal-ID's doorgeven aan de Edge Function (enkel als er iets veranderde)
+  try {
+    const kanalen = Object.fromEntries(KANAAL_KEYS.map(k => [k, String(ENV[k] || '').trim()]).filter(([, v]) => v));
+    const [rij] = await sb('bot_direct?select=kanalen');
+    if (rij && KANAAL_KEYS.some(k => (rij.kanalen || {})[k] !== kanalen[k])) { await sbUpdate('bot_direct', 'id=eq.true', { kanalen }); console.log('Direct: kanalen doorgegeven.'); }
+  } catch (e) { console.log('Direct posten staat nog niet aan: voer supabase/update-v2-discord-direct.sql uit in Supabase.'); }
+  const goed = await voerUit([...Object.keys(TAKEN).map(metSlot), sollicitaties(), loodsMissies(), wietHuur()]);
+  if (!goed) process.exit(1);
+}
