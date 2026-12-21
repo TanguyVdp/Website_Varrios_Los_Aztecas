@@ -17,6 +17,7 @@
 // loodsMessage() is ook een kopie uit agenda-bot.mjs.
 // Wiet loods verhuur: knoppen Sleutel geven / Verlengen / Sleutel intrekken (enkel Lead/Boss) → fn_huur_start/verleng/stop.
 // huurPanel() en huurLog() zijn ook kopieën uit agenda-bot.mjs.
+// Amfi-tickets: knoppen "Tag mij" / "Geen tag" (tabel amfi_tags). amfiPanel() is ook een kopie uit agenda-bot.mjs.
 // ============================================================
 import nacl from "npm:tweetnacl@1.0.3";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -343,6 +344,24 @@ function huurLog(soort: string, h: any, door?: string) {
   };
 }
 
+// ---------- amfi-tickets: tag-knoppen (kopie van amfiPanel in agenda-bot.mjs — hou ze gelijk) ----------
+// ids = Discord-ID's van wie getagd wordt bij een nieuw ticket
+function amfiPanel(ids: string[]) {
+  return {
+    allowed_mentions: { parse: [] },
+    embeds: [{
+      title: "🔔 Tag bij nieuwe amfi-tickets",
+      description: `Wil je een tag krijgen als iemand een ticket maakt? Kies hieronder, je kan het altijd wijzigen.\n\n**Krijgt een tag:** ${ids.length ? ids.map((id) => `<@${id}>`).join(" ") : "nog niemand"}`,
+      color: 0x38bdf8,
+      footer: { text: "Tickets kunnen op maandag en donderdag van 12u tot 21u" },
+    }],
+    components: [{ type: 1, components: [
+      { type: 2, style: 3, label: "Tag mij", emoji: { name: "🔔" }, custom_id: "amfi:aan" },
+      { type: 2, style: 2, label: "Geen tag", emoji: { name: "🔕" }, custom_id: "amfi:uit" },
+    ] }],
+  };
+}
+
 // ---------- hulp ----------
 const hex =(s: string) => new Uint8Array((s.match(/.{1,2}/g) ?? []).map((b) => parseInt(b, 16)));
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -502,6 +521,22 @@ Deno.serve(async (req) => {
   const { data: user } = await sb.from("users").select("*").eq("discord_id", discordId).limit(1).maybeSingle();
   if (!user) return ephemeral("Je Discord is nog niet gekoppeld aan een profiel op de site. Vraag de Boss om je Discord-ID in te stellen (Boss menu → Ledenlijst).");
   if (user.huurder) return ephemeral("Je huurt enkel de Wiet loods — de rest van de gang (agenda, afwezigheid, …) is enkel voor leden.");
+
+  // ---------- amfi-tickets: zelf kiezen of je een tag krijgt (iedereen die het kanaal ziet) ----------
+  // custom_id: amfi:aan · amfi:uit
+  if (kind === "amfi") {
+    if (eventId !== "aan" && eventId !== "uit") return ephemeral("Onbekende knop.");
+    const { error } = eventId === "aan"
+      ? await sb.from("amfi_tags").upsert({ user_id: user.id }, { onConflict: "user_id" })
+      : await sb.from("amfi_tags").delete().eq("user_id", user.id);
+    if (error) return ephemeral(`Er ging iets mis: ${error.message}`);
+    const [{ data: wil }, { data: users }] = await Promise.all([
+      sb.from("amfi_tags").select("user_id"),
+      sb.from("users").select("id,discord_id").order("sort_order"),
+    ]);
+    const aan = new Set((wil ?? []).map((r) => r.user_id));
+    return json({ type: 7, data: amfiPanel((users ?? []).filter((u) => aan.has(u.id) && u.discord_id).map((u) => u.discord_id)) });
+  }
 
   // ---------- wiet loods verhuur (enkel Lead / Boss) ----------
   // custom_id: huur:nieuw (knop → wie?) · huur:wie (gebruiker kiezen → venster) · huur:form:<discord-id> (venster)

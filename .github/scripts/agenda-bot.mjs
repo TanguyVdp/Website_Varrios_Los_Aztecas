@@ -18,6 +18,7 @@
 //     wordt de rol @Varrios Los Aztecas getagd, via DISCORD_MEDEDELINGEN_ROLE_ID);
 //     mededeling gewijzigd → bericht bijgewerkt; verwijderd op de site (uit de lobby) → het bericht BLIJFT in Discord.
 //  6. Amfi-tickets → één bericht per ticket in het lead-kanaal (DISCORD_AMFI_CHANNEL_ID), bijgewerkt als de status verandert.
+//     Bij een nieuw ticket krijgt een tag wie daarvoor koos (amfi_tags) met de knoppen "Tag mij" / "Geen tag" onderaan dat kanaal.
 //  7. Leden-lijst → één bericht in #leden-lijst met alle leden per rang (uit de Ledenlijst op de site), bijgewerkt bij wijzigingen.
 //  8. Afwezigheid → #afwezigheid: knop "Afwezigheid melden", meldingen (ook van de site) met Goedkeuren/Afkeuren voor de Boss,
 //     en de rol "Afwezig" zolang iemand afwezig is (zie afwezigheid() onderaan).
@@ -486,12 +487,57 @@ function amfiMessage(t) {
   };
 }
 
+// bericht met de knoppen "Tag mij" / "Geen tag"; ids = Discord-ID's van wie getagd wordt.
+// Kopie van amfiPanel() in de Edge Function (die de knoppen amfi:aan / amfi:uit verwerkt) — hou ze gelijk.
+function amfiPanel(ids) {
+  return {
+    allowed_mentions: { parse: [] },
+    embeds: [{
+      title: '🔔 Tag bij nieuwe amfi-tickets',
+      description: `Wil je een tag krijgen als iemand een ticket maakt? Kies hieronder, je kan het altijd wijzigen.\n\n**Krijgt een tag:** ${ids.length ? ids.map(id => `<@${id}>`).join(' ') : 'nog niemand'}`,
+      color: 0x38bdf8,
+      footer: { text: 'Tickets kunnen op maandag en donderdag van 12u tot 21u' }
+    }],
+    components: [{ type: 1, components: [
+      { type: 2, style: 3, label: 'Tag mij', emoji: { name: '🔔' }, custom_id: 'amfi:aan' },
+      { type: 2, style: 2, label: 'Geen tag', emoji: { name: '🔕' }, custom_id: 'amfi:uit' }
+    ] }]
+  };
+}
+
+// de knoppen altijd ONDERAAN het kanaal: staat er iets onder, dan opnieuw posten; anders enkel bijwerken als het veranderde.
+// Het bericht-ID staat in amfi_tags_panel, dus de bot heeft geen "Berichtgeschiedenis lezen" nodig.
+async function amfiPanelBijwerken(ids) {
+  const msg = amfiPanel(ids), sig = msg.embeds[0].description, ch = DISCORD_AMFI_CHANNEL_ID;
+  const [oud] = await sb('amfi_tags_panel?select=*');
+  const kanaal = await discord(`/channels/${ch}`);
+  if (oud && oud.channel_id === ch && kanaal.last_message_id === oud.message_id) {
+    if (oud.sig === sig) return;
+    try {
+      await discord(`/channels/${ch}/messages/${oud.message_id}`, 'PATCH', msg);
+      await sbUpdate('amfi_tags_panel', 'id=eq.true', { sig });
+      return;
+    } catch (e) { if (e.status !== 404) throw e; }   // verwijderd in Discord → opnieuw posten
+  }
+  const sent = await discord(`/channels/${ch}/messages`, 'POST', msg);
+  const rij = { channel_id: ch, message_id: sent.id, sig };
+  if (oud) await sbUpdate('amfi_tags_panel', 'id=eq.true', rij); else await sbInsert('amfi_tags_panel', rij);
+  if (oud) { try { await discord(`/channels/${oud.channel_id}/messages/${oud.message_id}`, 'DELETE'); } catch (e) { if (e.status !== 404) throw e; } }
+  console.log('Amfi: tag-knoppen (opnieuw) onderaan geplaatst.');
+}
+
 async function amfi() {
   if (!DISCORD_AMFI_CHANNEL_ID) { console.log('Geen amfi-kanaal ingesteld — overgeslagen.'); return; }
   let posts;
   try { posts = await sb('amfi_discord?select=*'); }
   catch (e) { console.log('Amfi-meldingen overgeslagen: voer eerst supabase/update-v2-amfi-discord.sql uit in Supabase.'); return; }
-  const tickets = await sb('amfi_tickets?select=id,nr,user_name,keer,quote,status,medewerker_naam,afgerond_door_naam,created_at&order=created_at.asc');
+  // wie een tag wil bij een nieuw ticket (zonder update-v2-amfi-rangen-uren.sql: geen tags en geen knoppen)
+  let tagUsers = null;
+  try {
+    const wil = new Set((await sb('amfi_tags?select=user_id')).map(r => r.user_id));
+    tagUsers = (await sb('users?select=id,discord_id&order=sort_order.asc')).filter(u => wil.has(u.id) && u.discord_id);
+  } catch (e) { console.log(`Amfi-tags overgeslagen — voer eerst supabase/update-v2-amfi-rangen-uren.sql uit (${e.message.slice(0, 120)})`); }
+  const tickets = await sb('amfi_tickets?select=id,nr,user_id,user_name,keer,quote,status,medewerker_naam,afgerond_door_naam,created_at&order=created_at.asc');
   const byTicket = new Map(posts.map(p => [p.ticket_id, p]));
   const since = Date.now() - 24 * HOUR;
   for (const t of tickets) {
@@ -499,7 +545,10 @@ async function amfi() {
     if (!post) {
       // nieuw → posten (enkel van de laatste 24u, zodat oude tickets er niet ineens allemaal in komen)
       if (new Date(t.created_at).getTime() < since) continue;
-      const sent = await discord(`/channels/${DISCORD_AMFI_CHANNEL_ID}/messages`, 'POST', msg);
+      // taggen (niet wie het ticket zelf maakte, en enkel als het nog in de wachtrij staat)
+      const ids = t.status === 'wachtrij' ? (tagUsers || []).filter(u => u.id !== t.user_id).map(u => u.discord_id) : [];
+      const sent = await discord(`/channels/${DISCORD_AMFI_CHANNEL_ID}/messages`, 'POST',
+        ids.length ? { ...msg, content: `🔔 Nieuw amfi-ticket: ${ids.map(id => `<@${id}>`).join(' ')}`, allowed_mentions: { users: ids } } : msg);
       await sbInsert('amfi_discord', { ticket_id: t.id, channel_id: DISCORD_AMFI_CHANNEL_ID, message_id: sent.id, sig });
       console.log(`Amfi ticket gepost: #${t.nr} (${t.status})`);
     } else if (post.sig !== sig) {
@@ -514,6 +563,7 @@ async function amfi() {
       }
     }
   }
+  if (tagUsers) await amfiPanelBijwerken(tagUsers.map(u => u.discord_id));
 }
 
 // ---------- leden-lijst: één bericht met alle leden per rang ----------

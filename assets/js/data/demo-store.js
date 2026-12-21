@@ -127,7 +127,7 @@
   // ---------- amfi loods: tickets (demo) ----------
   const AM = App.AMFI;
   const msg = (from, u, text, ts) => ({ id: U.uid(), from, user_id: u ? u.id : null, user_name: u ? u.name : AM.BOT, text, ts });
-  function newTicket(st, u, opmerking, ts, variant = AM.ACTIEF, aantal = 30) {
+  function newTicket(st, u, opmerking, ts, variant = AM.ACTIEF, aantal = AM.MATEN[0].aantal) {
     const quote = AM.quote(st.settings.amfi, variant, aantal);
     const t = { id: U.uid(), nr: ++st.ticketSeq, user_id: u.id, user_name: u.name, keer: quote.keer, levering: quote.levering, opmerking: opmerking || null,
       quote, status: 'wachtrij', medewerker_id: null, medewerker_naam: null, created_at: ts, updated_at: ts, messages: [] };
@@ -285,6 +285,11 @@
         if (!state.settings.amfi.ruil) seedAmfi(state);
         // recepten (sinds 02/12/2026): oude demo-instellingen opkuisen (A.settings vult de standaardwaarden aan)
         if (state.settings.amfi.ruil_groot) { delete state.settings.amfi.ruil_groot; state.settings.amfi.ruil = AM.settings(state.settings.amfi).ruil; }
+        // andere aantallen per rang + 2 voor de gangpot (sinds 21/12/2026): oude instellingen vervangen
+        if (!((state.settings.amfi.recepten || {}).r1_alles || {})[AM.MATEN[0].aantal]) {
+          state.settings.amfi.recepten = JSON.parse(JSON.stringify(AM.DEFAULT.recepten));
+          state.settings.amfi.ruil = { ...state.settings.amfi.ruil, mythisch_loods: AM.DEFAULT.ruil.mythisch_loods };
+        }
         if (!state.amfiInkoop) state.amfiInkoop = [];
         persist();
         return;
@@ -525,6 +530,7 @@
       if (!App.hasAccess(u, 'amfi')) throw E('GEEN_TOEGANG');
       if (variant !== AM.ACTIEF) throw E('ONGELDIGE_LEVERING');
       if (!AM.matenVoor(u).some(m => m.aantal === aantal)) throw E('AMFI_RANG_TE_LAAG');
+      if (!AM.isOpen()) throw E('AMFI_GESLOTEN');
       // de gangpot (Boss die als gangpot werkt): onbeperkt tickets, geen cooldown
       if (!L.isGangpot(u) && state.tickets.some(t => t.user_id === u.id && AM.OPEN(t.status))) throw E('AL_OPEN_TICKET');
       if (!L.isGangpot(u) && AM.cooldownUntil(state.tickets, u.id, state.settings.amfi)) throw E('AMFI_COOLDOWN');

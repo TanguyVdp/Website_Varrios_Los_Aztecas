@@ -2,13 +2,14 @@
  * Amfi loods — pure rekenlogica (geen DOM, geen opslag).
  * Vaste ruil per ticket (sinds 15/12/2026): enkel recept 1 (XN-10) en de klant koopt ALLES zelf in.
  *   - variant App.AMFI.ACTIEF ('r1_alles'); r1_zelf, r1_inkoop en r2 bestaan enkel nog voor oude tickets;
- *   - een aantal amfetamine (App.AMFI.MATEN): 30 vanaf Broeder, 50 vanaf Veteraan, 75 vanaf Generaal (je rang of lager);
+ *   - een aantal amfetamine (App.AMFI.MATEN, sinds 21/12/2026): 22 vanaf Veteraan, 32 vanaf Coördinator, 42 vanaf Strateeg (je rang of lager);
+ *   - tickets maken kan enkel binnen de openingsuren (App.AMFI.UREN: maandag en donderdag 12u-21u, Belgische tijd);
  *   - de klant brengt amfetamine + coke bladeren (kan je niet meer kopen) mee, plus alles van zijn boodschappenlijst:
  *     elk product met `per` > 0 in de winkels × het aantal amfetamine (A.boodschappen). Optioneel ook wit/zwart geld.
  * Coke bladeren en geld per aantal staan in settings.recepten.r1_alles (aanpasbaar in Boss menu → Amfi loods),
  * de producten (prijs, aantal per amfetamine, gewicht) in settings.winkels.
  * De klant krijgt aantal − mythisch_loods mythische terug; de loods houdt mythisch_loods (+ eventueel geld). Daarna een cooldown.
- * De database (supabase/update-v2-amfi-zelf-inkopen.sql) gebruikt dezelfde standaardwaarden en rekening — gelijk houden.
+ * De database (supabase/update-v2-amfi-zelf-inkopen.sql + update-v2-amfi-rangen-uren.sql) gebruikt dezelfde standaardwaarden en rekening — gelijk houden.
  * Inkoopregistratie (Boss): enkel producten uit winkels met `inkoop: true`.
  * ============================================================ */
 (function (App) {
@@ -20,10 +21,27 @@
   A.VELDEN = ['coke_bladeren', 'coke_ingekocht', 'lidocaine', 'ammoniak', 'wit_geld', 'zwart_geld'];
   A.GEWICHT = { amfetamine: 0.1, coke_bladeren: 0.5 };   // kg per stuk (voor het totale gewicht in de boodschappenlijst)
   A.MATEN = [
-    { aantal: 30, minRank: 'broeder',  label: 'Vanaf Broeder' },
-    { aantal: 50, minRank: 'veteraan', label: 'Vanaf Veteraan' },
-    { aantal: 75, minRank: 'generaal', label: 'Vanaf Generaal' }
+    { aantal: 22, minRank: 'veteraan',    label: 'Vanaf Veteraan' },
+    { aantal: 32, minRank: 'coordinator', label: 'Vanaf Coördinator' },
+    { aantal: 42, minRank: 'strateeg',    label: 'Vanaf Strateeg' }
   ];
+  // openingsuren voor nieuwe tickets, voor iedereen (0 = zondag … 6 = zaterdag; tot = niet meer inbegrepen)
+  // zelfde regel als _amfi_open() in de database — gelijk houden
+  A.UREN = { dagen: [1, 4], van: 12, tot: 21, label: 'maandag en donderdag van 12u tot 21u' };
+  const DAG = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  const brussel = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Brussels', weekday: 'short', hour: '2-digit', hourCycle: 'h23' });
+  A.isOpen = (d = Date.now()) => {
+    const p = Object.fromEntries(brussel.formatToParts(new Date(d)).map(x => [x.type, x.value]));
+    return A.UREN.dagen.includes(DAG[p.weekday]) && Number(p.hour) >= A.UREN.van && Number(p.hour) < A.UREN.tot;
+  };
+  // eerste moment vanaf `d` waarop de loods open is (d zelf als ze dan open is)
+  A.volgendOpen = (d = Date.now()) => {
+    let t = new Date(d).getTime();
+    if (A.isOpen(t)) return new Date(t);
+    t = Math.ceil(t / 3600000) * 3600000;
+    while (!A.isOpen(t)) t += 3600000;
+    return new Date(t);
+  };
   A.RECEPTEN = {
     r1: { label: 'Recept 1', product: 'XN-10', kort: 'Voordeliger bij kloppen', info: 'Verkoopt voor € 18.000 bij kloppen en ongeveer € 22.000 bij NPC.' },
     r2: { label: 'Recept 2', product: '2-XDA', kort: "Voordeliger bij NPC's",   info: 'Verkoopt voor € 28.000 bij kloppen en € 40.000 bij NPC.' }   // enkel nog voor oude tickets
@@ -42,14 +60,14 @@
   A.labelVan = q => q && A.VARIANTEN[q.levering] ? A.variantLabel(q.levering) : (q && q.label) || '';
   A.DEFAULT = {
     ruil: {
-      mythisch_loods: 3,       // houdt de loods (de klant krijgt aantal − dit)
+      mythisch_loods: 2,       // voor de gangpot (de klant krijgt aantal − dit)
       cooldown_uur: 48         // na het afronden van je ticket
     },
     recepten: {
       r1_alles: {                // coke bladeren brengt de klant zelf mee; wit/zwart geld = wat de loods eventueel vraagt (standaard 0)
-        30: { coke_bladeren: 90 },
-        50: { coke_bladeren: 150 },
-        75: { coke_bladeren: 225 }
+        22: { coke_bladeren: 66 },
+        32: { coke_bladeren: 96 },
+        42: { coke_bladeren: 126 }
       }
     },
     // per = hoeveel de klant er per amfetamine moet kopen (0 = niet op de boodschappenlijst), gewicht = kg per stuk
@@ -108,7 +126,7 @@
   };
 
   // instellingen uit het Boss menu controleren en opkuisen (gooit 'ONGELDIGE_RUIL' / 'ONGELDIGE_PRIJZEN')
-  // recepten = { r1_alles: { 30: { coke_bladeren, … }, … } } (ontbrekende velden = 0)
+  // recepten = { r1_alles: { 22: { coke_bladeren, … }, … } } (ontbrekende velden = 0)
   A.cleanSettings = ({ ruil, recepten, winkels }) => {
     const int = v => { v = Number(v); if (!Number.isInteger(v) || v < 0) throw new Error('ONGELDIGE_RUIL'); return v; };
     const r = { mythisch_loods: int(ruil && ruil.mythisch_loods), cooldown_uur: int(ruil && ruil.cooldown_uur) };
@@ -158,8 +176,8 @@
   };
 
   // offerte voor een ticket — bij het aanmaken bevroren in het ticket (in supabase-modus maakt de database ze)
-  // aantal = 30 | 50 | 75 (zelfde opbouw als _fn_amfi_create_ticket)
-  A.quote = (s, variant = A.ACTIEF, aantal = 30) => {
+  // aantal = 22 | 32 | 42 (zelfde opbouw als _fn_amfi_create_ticket)
+  A.quote = (s, variant = A.ACTIEF, aantal = A.MATEN[0].aantal) => {
     const st = A.settings(s);
     if (!st.recepten[variant]) variant = A.ACTIEF;
     const v = A.VARIANTEN[variant], r = st.recepten[variant][aantal] || leeg();

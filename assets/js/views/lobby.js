@@ -172,8 +172,8 @@
 
   function deptCard(m, ctx) {
     const stats = STATS[m.id] ? STATS[m.id](ctx) : [];
-    // amfi: persoonlijke cooldown na je laatste ruil (wanneer je weer een ticket mag maken)
-    const cd = m.id === 'amfiloods' && ctx.me && App.amfiCooldown(ctx);
+    // amfi: persoonlijke cooldown na je laatste ruil (wanneer je weer een ticket mag maken, binnen de openingsuren)
+    const cd = m.id === 'amfiloods' && ctx.me && App.amfiCooldown(ctx) && App.amfiVanaf(ctx);
     const cdBadge = cd ? (c => `<span class="dept-badge cd" title="Nieuw ticket vanaf ${c.when}">${I('clock', 11)} ${c.left}</span>`)(App.amfiCooldownText(cd)) : '';
     return `
       <a class="dept ${m.soon ? 'is-soon' : 'is-live'}" href="#/${m.routes[0].path}" style="--accent:var(--${m.tone});--accent-soft:var(--${m.tone}-soft)">
