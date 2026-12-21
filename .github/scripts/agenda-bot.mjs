@@ -1447,8 +1447,8 @@ if (DIRECT) {
     if (req.headers.get('x-bot-sleutel') !== SLEUTEL) return new Response('geen toegang', { status: 401 });
     const body = await req.json().catch(() => ({}));
     const taken = [...new Set(Array.isArray(body.taken) ? body.taken : [])].filter(t => Object.hasOwn(TAKEN, t));
-    // klok: na een geslaagde ronde onthouden, dan weet GitHub dat het niets meer hoeft te doen
-    const werk = voerUit(taken.map(metSlot)).then(goed => body.klok && goed &&
+    // klok: na elke ronde onthouden (ook als één onderdeel faalde: dat staat in de logs), dan weet GitHub dat het niets meer hoeft te doen
+    const werk = voerUit(taken.map(metSlot)).then(() => body.klok &&
       sbUpdate('bot_direct', 'id=eq.true', { laatste_klok: new Date().toISOString() }).catch(e => console.log(`klok: ${e.message}`)));
     if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime.waitUntil) EdgeRuntime.waitUntil(werk); else await werk;
     return new Response(JSON.stringify({ taken }), { status: 202, headers: { 'Content-Type': 'application/json' } });
