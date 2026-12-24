@@ -28,6 +28,9 @@
   // openingsuren voor nieuwe tickets, voor iedereen behalve de gangpot (0 = zondag … 6 = zaterdag; tot = niet meer inbegrepen)
   // zelfde regel als _amfi_open() in de database — gelijk houden
   A.UREN = { dagen: [1, 4], van: 12, tot: 21, label: 'maandag en donderdag van 12u tot 21u' };
+  // opslagkisten in de loods: bij "Ruil gedaan" duidt de medewerker aan waar hij de producten legde (= fn_amfi_set_kisten in de SQL)
+  A.KISTEN = Array.from({ length: 12 }, (_, i) => i + 1);
+  A.kistenNet = l => { const k = [...new Set((l || []).map(Number))].filter(n => Number.isInteger(n) && n >= 1 && n <= 12).sort((a, b) => a - b); return k.length && k.length === new Set(l).size ? k : null; };
   const DAG = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
   const brussel = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Brussels', weekday: 'short', hour: '2-digit', hourCycle: 'h23' });
   A.isOpen = (d = Date.now()) => {
