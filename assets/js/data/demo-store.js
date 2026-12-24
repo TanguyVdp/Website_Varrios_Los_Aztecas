@@ -581,6 +581,18 @@
       t.messages.push(msg('bot', null, txt, now));
       commit();
     },
+    async setTicketKisten(ticketId, actor, kisten) {
+      await latency();
+      const t = state.tickets.find(x => x.id === ticketId);
+      if (!t) throw E('TICKET_NIET_GEVONDEN');
+      const u = actor.userId ? userById(actor.userId) : null;
+      if (!(actor.boss || (u && u.amfi_staff))) throw E('GEEN_MEDEWERKER');
+      if (!AM.OPEN(t.status)) throw E('TICKET_GESLOTEN');
+      const k = AM.kistenNet(kisten);
+      if (!k) throw E('KISTEN_ONGELDIG');
+      t.kisten = k;
+      commit();
+    },
     // "gelezen" per persoon per ticket (voor de +1 in de lobby en de sidebar)
     async markTicketRead(ticketId, userId) {
       const t = state.tickets.find(x => x.id === ticketId);

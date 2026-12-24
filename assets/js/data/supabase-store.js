@@ -378,6 +378,14 @@
       await rpc('fn_amfi_set_status', { p_ticket_id: ticketId, p_status: status, p_user_id: actor.userId || null, p_name: actor.name, p_boss_pin_hash: actor.boss ? bossHash() : null });
       await after(['tickets', 'messages']);
     },
+    // in welke kist(en) de medewerker de producten legde (bij "Ruil gedaan", vlak vóór het afronden)
+    async setTicketKisten(ticketId, actor, kisten) {
+      const k = AM.kistenNet(kisten);
+      if (!k) throw E('KISTEN_ONGELDIG');
+      // update-v2-amfi-kisten.sql nog niet uitgevoerd? Dan gewoon afronden zonder kist (nooit een ruil tegenhouden)
+      try { await rpc('fn_amfi_set_kisten', { p_ticket_id: ticketId, p_user_id: actor.userId || null, p_kisten: k }); }
+      catch (e) { if (/nog niet bijgewerkt/.test(String(e && e.message))) console.warn('Kisten niet bewaard: voer supabase/update-v2-amfi-kisten.sql uit.'); else throw e; }
+    },
     // meteen lokaal als gelezen markeren (anders vraagt elke hertekening het opnieuw)
     async markTicketRead(ticketId, userId) {
       const t = state.tickets.find(x => x.id === ticketId);

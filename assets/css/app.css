@@ -1352,6 +1352,15 @@ button.chk:hover { border-color: var(--accent, var(--sky)); }
 .fin-check input { width: 17px; height: 17px; accent-color: var(--lime); flex-shrink: 0; }
 .fin-check:has(input:checked) { border-color: rgba(166,242,77,.4); background: var(--lime-soft); }
 .fin-check em { font-style: normal; color: var(--muted); }
+.fin-kisten-titel { margin: 2px 0 8px; font-size: 13.5px; }
+.fin-kisten { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 12px; }
+.fin-kist { position: relative; cursor: pointer; }
+.fin-kist input { position: absolute; opacity: 0; pointer-events: none; }
+.fin-kist span { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line);
+  font-family: 'Geist Mono', monospace; font-weight: 600; font-size: 15px; transition: background .15s, border-color .15s; }
+.fin-kist:hover span { border-color: rgba(255,255,255,.18); }
+.fin-kist input:checked + span { border-color: rgba(166,242,77,.55); background: var(--lime-soft); color: var(--lime); }
+.fin-kist input:focus-visible + span { outline: 2px solid var(--lime); outline-offset: 2px; }
 /* nieuw amfi-ticket: keuzekaarten (recept, coke bladeren) */
 .tk-opts { display: grid; gap: 8px; }
 @media (min-width: 560px) { .tk-opts.two { grid-template-columns: 1fr 1fr; } }

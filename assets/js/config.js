@@ -234,6 +234,7 @@ App.ERR = {
   ONGELDIGE_RUIL: 'Vul bij de recepten overal een geheel getal (0 of meer) in.',
   AMFI_RANG_TE_LAAG: 'Je rang is te laag voor dit aantal (22 vanaf Veteraan, 32 vanaf Coördinator, 42 vanaf Strateeg).',
   AMFI_GESLOTEN: 'Tickets maken kan enkel op maandag en donderdag van 12u tot 21u.',
+  KISTEN_ONGELDIG: 'Kies in welke kist(en) je de producten gelegd hebt (1 tot 12).',
   GEEN_MEDEWERKER: 'Enkel amfi-medewerkers kunnen dit.',
   TICKET_GESLOTEN: 'Dit ticket is gesloten.',
   TICKET_NIET_GEVONDEN: 'Ticket niet gevonden.',

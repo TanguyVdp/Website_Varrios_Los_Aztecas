@@ -244,17 +244,22 @@
       <div class="af-head"><span class="af-ic" style="--accent:var(--lime)">${I('check', 18)}</span><div><h3>Ruil afronden — ${nr(t)}</h3><p class="muted small">Vink alles af wat in-game gebeurd is.</p></div></div>
       <button type="button" class="btn ghost sm block" id="fin-all">${I('check', 13)} Alles aanvinken</button>
       <div class="fin-checks">${checks.map((c, i) => `<label class="fin-check"><input type="checkbox" data-fin="${i}"><span>${c}</span></label>`).join('')}</div>
+      <p class="fin-kisten-titel"><b>In welke kist heb je de producten gelegd?</b> <span class="muted small">Duid er één of meer aan.</span></p>
+      <div class="fin-kisten">${AM.KISTEN.map(k => `<label class="fin-kist"><input type="checkbox" data-kist="${k}"><span>${k}</span></label>`).join('')}</div>
       <p class="muted small">Voor de gangpot: <b>${U.num(q.mythisch_loods)} mythische</b>${q.wit_geld || !lijst ? ` + <b>${fmt(q.wit_geld)}</b> wit geld` : ''}${q.zwart_geld ? ` + <b>${fmt(q.zwart_geld)}</b> zwart geld` : ''} — dat komt op jouw naam in het overzicht van de Boss. ${U.esc(t.user_name)} kan daarna pas na ${U.num(q.cooldown_uur)} uur een nieuw ticket maken.</p>
       <div class="row-2"><button class="btn ghost" data-modal-close>Terug</button><button class="btn primary" id="fin-ok" disabled>${I('check', 14)} Ruil gedaan</button></div>`, modal => {
       const boxes = [...modal.querySelectorAll('[data-fin]')], ok = modal.querySelector('#fin-ok'), all = modal.querySelector('#fin-all');
+      const kisten = [...modal.querySelectorAll('[data-kist]')];
+      const gekozen = () => kisten.filter(k => k.checked).map(k => Number(k.dataset.kist));
       const sync = () => {
         const done = boxes.every(x => x.checked);
-        ok.disabled = !done;
+        ok.disabled = !done || !gekozen().length;   // alles afgevinkt én minstens één kist
         all.innerHTML = `${I('check', 13)} Alles ${done ? 'uitvinken' : 'aanvinken'}`;
       };
       boxes.forEach(b => b.addEventListener('change', sync));
+      kisten.forEach(k => k.addEventListener('change', sync));
       all.addEventListener('click', () => { const on = !boxes.every(x => x.checked); boxes.forEach(b => { b.checked = on; }); sync(); });
-      ok.addEventListener('click', () => { C.modal.close(); go(); });
+      ok.addEventListener('click', () => { C.modal.close(); go(gekozen()); });
     });
   }
 
@@ -303,6 +308,7 @@
               <li><span>Status</span><b>${t.status === 'wachtrij' ? `plaats ${pos} in de wachtrij` : AM.STATUS[t.status].label}</b></li>
               <li><span>Medewerker</span><b class="tcap">${t.medewerker_naam ? U.esc(t.medewerker_naam) : '—'}</b></li>
               <li><span>Aangemaakt</span><b>${U.ts(t.created_at)}</b></li>
+              ${t.kisten && t.kisten.length ? `<li><span>Kist${t.kisten.length > 1 ? 'en' : ''}</span><b>${t.kisten.map(k => `📦 ${k}`).join(' · ')}</b></li>` : ''}
               ${t.afgerond_at ? `<li><span>Afgerond</span><b>${U.ts(t.afgerond_at)}${t.afgerond_door_naam ? ` · <span class="tcap">${U.esc(t.afgerond_door_naam)}</span>` : ''}</b></li>` : ''}
             </ul>
             ${quoteHtml(q)}
@@ -361,8 +367,10 @@
       }
       root.querySelectorAll('[data-status]').forEach(b => b.addEventListener('click', () => {
         const st = b.dataset.status;
-        const go = () => C.busy(b, async () => {
-          try { await App.store.setTicketStatus(t.id, st, actor(ctx, t)); C.toast({ klaar: 'Ruil afgerond', wachtrij: 'Ticket terug in de wachtrij', geannuleerd: 'Ticket geannuleerd' }[st]); }
+        const go = kisten => C.busy(b, async () => {
+          try {
+            if (kisten) await App.store.setTicketKisten(t.id, actor(ctx, t), kisten);   // eerst de kisten, dan afronden
+            await App.store.setTicketStatus(t.id, st, actor(ctx, t)); C.toast({ klaar: 'Ruil afgerond', wachtrij: 'Ticket terug in de wachtrij', geannuleerd: 'Ticket geannuleerd' }[st]); }
           catch (ex) { C.toast(U.friendlyError(ex), 'error'); }
         });
         if (st === 'klaar') finishModal(t, ctx, go);

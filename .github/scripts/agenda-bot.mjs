@@ -542,7 +542,9 @@ function amfiMessage(t) {
     embeds: [{
       title: `Amfi ticket - ${t.user_name} #${t.nr}`,
       url: `${SITE_URL}#/amfi/${t.id}`,
-      description: `**${t.user_name}** heeft een ticket aangemaakt om **${aantal} amfetamine** om te zetten${recept ? ` — ${recept}` : ''}.\n\n**Status:** ${s.emoji} ${s.label}${door ? ` — ${door}` : ''}`,
+      // afgerond: in welke kist(en) de medewerker de producten legde (amfi_tickets.kisten, update-v2-amfi-kisten.sql)
+      description: `**${t.user_name}** heeft een ticket aangemaakt om **${aantal} amfetamine** om te zetten${recept ? ` — ${recept}` : ''}.\n\n**Status:** ${s.emoji} ${s.label}${door ? ` — ${door}` : ''}` +
+        (t.status === 'klaar' && Array.isArray(t.kisten) && t.kisten.length ? `\n📦 **Gelegd in kist${t.kisten.length > 1 ? 'en' : ''} ${t.kisten.join(', ')}**` : ''),
       color: s.color
     }]
   };
@@ -628,7 +630,7 @@ async function amfi() {
     const wil = new Set((await sb('amfi_tags?select=user_id')).map(r => r.user_id));
     tagUsers = (await sb('users?select=id,discord_id&order=sort_order.asc')).filter(u => wil.has(u.id) && u.discord_id);
   } catch (e) { console.log(`Amfi-tags overgeslagen — voer eerst supabase/update-v2-amfi-rangen-uren.sql uit (${e.message.slice(0, 120)})`); }
-  const tickets = await sb('amfi_tickets?select=id,nr,user_id,user_name,keer,quote,status,medewerker_naam,afgerond_door_naam,created_at&order=created_at.asc');
+  const tickets = await sb('amfi_tickets?select=*&order=created_at.asc');   // * : ook kisten, als die kolom al bestaat
   const byTicket = new Map(posts.map(p => [p.ticket_id, p]));
   const ticketById = new Map(tickets.map(t => [t.id, t]));
   // ticket verwijderd op de site → bericht weg
