@@ -19,6 +19,9 @@
 //     mededeling gewijzigd → bericht bijgewerkt; verwijderd op de site (uit de lobby) → het bericht BLIJFT in Discord.
 //  6. Amfi-tickets → één bericht per ticket in het lead-kanaal (DISCORD_AMFI_CHANNEL_ID), bijgewerkt als de status verandert.
 //     Bij een nieuw ticket krijgt een tag wie daarvoor koos (amfi_tags) met de knoppen "Tag mij" / "Geen tag" onderaan dat kanaal.
+//     ⏸️ Amfi loods on hold (28/12/2026): geen DISCORD_AMFI_CHANNEL_ID meer → de bot haalt zijn amfi-berichten uit het kanaal.
+//  6b. Wapen refund-tickets → zelfde lead-kanaal (DISCORD_REFUND_CHANNEL_ID): één bericht per ticket, bijgewerkt bij een
+//     statuswijziging, tag van de refund-medewerkers (vinkje in de Ledenlijst) bij een nieuw ticket; 24u na het afsluiten weg.
 //  7. Leden-lijst → één bericht in #leden-lijst met alle leden per rang (uit de Ledenlijst op de site), bijgewerkt bij wijzigingen.
 //  8. Afwezigheid → #afwezigheid: knop "Afwezigheid melden", meldingen (ook van de site) met Goedkeuren/Afkeuren voor de Boss,
 //     en de rol "Afwezig" zolang iemand afwezig is (zie afwezigheid() onderaan).
@@ -43,7 +46,7 @@
 const DIRECT = typeof Deno !== 'undefined';   // true = Supabase Edge Function, false = GitHub Actions
 const ENV = DIRECT ? { ...Deno.env.toObject(), SUPABASE_SERVICE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') } : process.env;
 // kanaal- en rol-ID's: GitHub kent ze en zet ze in bot_direct.kanalen; de Edge Function leest ze daar (geen extra secrets nodig)
-const KANAAL_KEYS = ['DISCORD_AGENDA_CHANNEL_ID', 'DISCORD_MEDEDELINGEN_CHANNEL_ID', 'DISCORD_MEDEDELINGEN_ROLE_ID', 'DISCORD_AMFI_CHANNEL_ID',
+const KANAAL_KEYS = ['DISCORD_AGENDA_CHANNEL_ID', 'DISCORD_MEDEDELINGEN_CHANNEL_ID', 'DISCORD_MEDEDELINGEN_ROLE_ID', 'DISCORD_AMFI_CHANNEL_ID', 'DISCORD_REFUND_CHANNEL_ID',
   'DISCORD_LEDENLIJST_CHANNEL_ID', 'DISCORD_AFWEZIG_CHANNEL_ID', 'DISCORD_AANWEZIG_ROLE_ID', 'DISCORD_AFWEZIG_ROLE_ID',
   'DISCORD_LOODS_CHANNEL_ID', 'DISCORD_HUUR_CHANNEL_ID', 'DISCORD_HUUR_TAG_ID', 'DISCORD_SOLLI_CATEGORY_ID', 'DISCORD_WEBHOOK_URL', 'SITE_URL'];
 let SLEUTEL = null;   // enkel wie deze sleutel meestuurt (= de database) mag de Edge Function oproepen
@@ -56,7 +59,7 @@ if (DIRECT) {
   SLEUTEL = rij.sleutel;
   for (const k of KANAAL_KEYS) if (rij.kanalen[k]) ENV[k] = rij.kanalen[k];
 }
-const { SUPABASE_URL, SUPABASE_SERVICE_KEY, DISCORD_BOT_TOKEN, DISCORD_AGENDA_CHANNEL_ID, DISCORD_MEDEDELINGEN_CHANNEL_ID, DISCORD_AMFI_CHANNEL_ID } = ENV;
+const { SUPABASE_URL, SUPABASE_SERVICE_KEY, DISCORD_BOT_TOKEN, DISCORD_AGENDA_CHANNEL_ID, DISCORD_MEDEDELINGEN_CHANNEL_ID, DISCORD_AMFI_CHANNEL_ID, DISCORD_REFUND_CHANNEL_ID } = ENV;
 const SITE_URL = (ENV.SITE_URL || 'https://tanguyvdp.github.io/Website_Varrios_Los_Aztecas/').replace(/\/?$/, '/');
 if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY || !DISCORD_BOT_TOKEN || !DISCORD_AGENDA_CHANNEL_ID) {
   console.log('Agenda-bot nog niet ingesteld (secrets ontbreken) — overgeslagen.');
@@ -619,8 +622,23 @@ async function amfiWeg(post, wat) {
   console.log(`Amfi: ${wat} uit Discord gehaald.`);
 }
 
+// geen amfi-kanaal meer (Amfi loods on hold): de amfi-berichten en de tag-knoppen die nog in Discord staan, weghalen (1×)
+async function amfiAllesWeg() {
+  let posts = [], panel = [];
+  try { posts = await sb('amfi_discord?select=*'); panel = await sb('amfi_tags_panel?select=*'); } catch (e) { return; }
+  for (const p of posts.filter(p => p.sig !== AMFI_WEG)) {
+    await amfiWeg(p, 'ticket (amfi on hold)');
+    await sbUpdate('amfi_discord', `ticket_id=eq.${p.ticket_id}`, { sig: AMFI_WEG });
+  }
+  for (const p of panel) {
+    try { await discord(`/channels/${p.channel_id}/messages/${p.message_id}`, 'DELETE'); } catch (e) { if (e.status !== 404) throw e; }
+    await sbDelete('amfi_tags_panel', 'id=eq.true');
+    console.log('Amfi: tag-knoppen uit Discord gehaald (amfi on hold).');
+  }
+}
+
 async function amfi() {
-  if (!DISCORD_AMFI_CHANNEL_ID) { console.log('Geen amfi-kanaal ingesteld — overgeslagen.'); return; }
+  if (!DISCORD_AMFI_CHANNEL_ID) { await amfiAllesWeg(); return; }
   let posts;
   try { posts = await sb('amfi_discord?select=*'); }
   catch (e) { console.log('Amfi-meldingen overgeslagen: voer eerst supabase/update-v2-amfi-discord.sql uit in Supabase.'); return; }
@@ -669,6 +687,92 @@ async function amfi() {
     }
   }
   if (tagUsers) await amfiPanelBijwerken(tagUsers.map(u => u.discord_id), ticketById);
+}
+
+// ---------- wapen refund-tickets: melding in het lead-kanaal ----------
+// Eén bericht per ticket (bijgehouden in refund_discord, supabase/update-v2-discord-refund.sql), bijgewerkt als de status
+// verandert. Nieuw ticket → tag van de refund-medewerkers (users.access_refund, niet wie het ticket maakte).
+// Afgesloten (goedgekeurd/afgekeurd/geannuleerd) → 24u later uit Discord. Op de site blijft alles bewaard.
+// Antwoorden en beslissen gebeurt op het portaal (knop "Ticket openen"). Statussen = App.REFUND.STATUS op de site.
+const REFUND_STATUS = {
+  wachtrij:    { label: 'In wachtrij',    emoji: '🕓', color: 0x38bdf8 },
+  bezig:       { label: 'In behandeling', emoji: '🛠️', color: 0xf0b24e },
+  goedgekeurd: { label: 'Refund gegeven', emoji: '✅', color: 0x9be15d },
+  afgekeurd:   { label: 'Afgekeurd',      emoji: '⛔', color: 0xf0645f },
+  geannuleerd: { label: 'Geannuleerd',    emoji: '❌', color: 0x6b7280 }
+};
+const REFUND_WEG = 'weg';   // sig in refund_discord: bericht is al verwijderd (niet opnieuw posten)
+const refundOpen = t => t.status === 'wachtrij' || t.status === 'bezig';
+const kort = (tekst, n) => { tekst = String(tekst || '').trim(); return tekst.length > n ? tekst.slice(0, n - 1) + '…' : tekst; };
+// 'YYYY-MM-DDTHH:MM' (Belgische tijd, zoals het formulier het geeft) → "27/12/2026 · 21:40"
+const refundWanneer = w => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(w || '')); return m ? `${m[3]}/${m[2]}/${m[1]} · ${m[4]}:${m[5]}` : String(w || ''); };
+function refundMessage(t) {
+  const s = REFUND_STATUS[t.status] || REFUND_STATUS.wachtrij;
+  const nr = String(t.nr).padStart(3, '0');
+  const url = `${SITE_URL}#/refund/${t.id}`;
+  const clip = /^https?:\/\/\S+$/i.test(t.clip || '') ? `[Clip bekijken](${t.clip.replace(/\)/g, '%29')})` : kort(t.clip, 200);
+  return {
+    allowed_mentions: { parse: [] },
+    embeds: [{
+      title: `Wapen refund - ${t.user_name} #${nr}`,
+      url,
+      description: `**${t.user_name}** vraagt een refund aan voor **${kort(t.items, 300)}**.\n` +
+        `🕓 Gebeurd op ${refundWanneer(t.wanneer)} · 🎬 ${clip}\n\n**Uitleg:** ${kort(t.reden, 600)}\n\n` +
+        `**Status:** ${s.emoji} ${s.label}${t.medewerker_naam && t.status !== 'wachtrij' ? ` — ${t.medewerker_naam}` : ''}`,
+      color: s.color,
+      footer: { text: 'Behandelen en antwoorden gebeurt op het portaal' }
+    }],
+    components: [{ type: 1, components: [{ type: 2, style: 5, label: 'Ticket openen', emoji: { name: '🔫' }, url }] }]
+  };
+}
+const refundSig = m => `${m.embeds[0].title}\n${m.embeds[0].description}`;
+async function refundWeg(post, wat) {
+  try { await discord(`/channels/${post.channel_id}/messages/${post.message_id}`, 'DELETE'); } catch (e) { if (e.status !== 404) throw e; }
+  console.log(`Refund: ${wat} uit Discord gehaald.`);
+}
+
+async function refund() {
+  if (!DISCORD_REFUND_CHANNEL_ID) { console.log('Geen refund-kanaal ingesteld — overgeslagen.'); return; }
+  let posts;
+  try { posts = await sb('refund_discord?select=*'); }
+  catch (e) { console.log('Refund-meldingen overgeslagen: voer eerst supabase/update-v2-discord-refund.sql uit in Supabase.'); return; }
+  const tickets = await sb('refund_tickets?select=*&order=created_at.asc');
+  // refund-medewerkers (vinkje in de Ledenlijst) met een gekoppelde Discord
+  const staff = (await sb('users?select=id,discord_id,access_refund,huurder&access_refund=eq.true')).filter(u => u.discord_id && !u.huurder);
+  const byTicket = new Map(posts.map(p => [p.ticket_id, p]));
+  const ticketById = new Map(tickets.map(t => [t.id, t]));
+  for (const p of posts) {   // ticket verwijderd → bericht weg
+    if (ticketById.has(p.ticket_id)) continue;
+    if (p.sig !== REFUND_WEG) await refundWeg(p, 'verwijderd ticket');
+    await sbDelete('refund_discord', `ticket_id=eq.${p.ticket_id}`);
+  }
+  const since = Date.now() - 24 * HOUR;
+  for (const t of tickets) {
+    const msg = refundMessage(t), sig = refundSig(msg), post = byTicket.get(t.id);
+    if (post && post.sig === REFUND_WEG) continue;
+    const oud = !refundOpen(t) && new Date(t.updated_at).getTime() < since;   // 24u afgesloten → opruimen
+    if (oud) {
+      if (post) { await refundWeg(post, `ticket #${t.nr}`); await sbUpdate('refund_discord', `ticket_id=eq.${t.id}`, { sig: REFUND_WEG }); }
+      continue;
+    }
+    if (!post) {
+      if (new Date(t.created_at).getTime() < since && !refundOpen(t)) continue;
+      const ids = t.status === 'wachtrij' ? staff.filter(u => u.id !== t.user_id).map(u => u.discord_id) : [];
+      const sent = await discord(`/channels/${DISCORD_REFUND_CHANNEL_ID}/messages`, 'POST',
+        ids.length ? { ...msg, content: `🔔 Nieuw refund-ticket: ${ids.map(id => `<@${id}>`).join(' ')}`, allowed_mentions: { users: ids } } : msg);
+      await sbInsert('refund_discord', { ticket_id: t.id, channel_id: DISCORD_REFUND_CHANNEL_ID, message_id: sent.id, sig });
+      console.log(`Refund ticket gepost: #${t.nr} (${t.status})`);
+    } else if (post.sig !== sig) {
+      try {
+        await discord(`/channels/${post.channel_id}/messages/${post.message_id}`, 'PATCH', msg);
+        await sbUpdate('refund_discord', `ticket_id=eq.${t.id}`, { sig });
+        console.log(`Refund ticket bijgewerkt: #${t.nr} (${t.status})`);
+      } catch (e) {
+        if (e.status === 404) await sbUpdate('refund_discord', `ticket_id=eq.${t.id}`, { sig: REFUND_WEG });   // in Discord verwijderd
+        console.log(`Refund ticket #${t.nr} bijwerken: ${e.message}`);
+      }
+    }
+  }
 }
 
 // ---------- leden-lijst: één bericht met alle leden per rang ----------
@@ -1410,7 +1514,7 @@ async function zakjes() {
 // ---------- uitvoeren ----------
 // onderdelen die de database meteen kan starten (namen = die in de triggers van update-v2-discord-direct.sql)
 // + de klok in Supabase (pg_cron) start elke minuut alles en elke 20 s zakjes + sollicitaties
-const TAKEN = { agenda: main, mededelingen: notices, amfi, leden: ledenlijst, afwezig: afwezigheid,
+const TAKEN = { agenda: main, mededelingen: notices, amfi, refund, leden: ledenlijst, afwezig: afwezigheid,
   zakjes, sollicitaties, loods: loodsMissies, huur: wietHuur };
 const slaap = ms => new Promise(r => setTimeout(r, ms));
 
