@@ -632,7 +632,7 @@
     { id: 'website', label: 'Website', icon: 'alert', tone: 'cyan',
       desc: 'Onderhoudsscherm aan of uit: tijdens onderhoud kan enkel wie het Boss menu heeft op de site.',
       badge: ({ state }) => state.settings.site_onderhoud ? { t: 'in onderhoud', tone: 'warn', hot: true } : { t: 'open voor iedereen', tone: 'lime' } }
-  ];
+  ].filter(s => s.id !== 'amfi' || App.MODULES.some(m => m.id === 'amfiloods'));   // afdeling on hold (config.js) → ook geen Boss-onderdeel
 
   // ---------- website: onderhoudsscherm ----------
   function sWebsite({ state }) {
@@ -821,7 +821,7 @@
     },
     mount(ctx, root) {
       if (!unlocked()) return;
-      const sec = ctx.params[0];
+      const sec = SECTIONS.some(x => x.id === ctx.params[0]) ? ctx.params[0] : undefined;   // onbekend (of on hold) → hub
       const who = App.boss.who(ctx);
 
       if (sec === 'loods') {

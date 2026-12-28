@@ -51,7 +51,9 @@ App.MODULES = [
     desc: 'Vergaderingen, acties, deals en feesten van de familia. De Boss plaatst ze, iedereen ziet ze.',
     routes: [{ path: 'agenda', label: 'Kalender', icon: 'calendar' }] },
   // onderhoud: zolang dit ingevuld is, ziet iedereen een "in onderhoud"-pagina met deze uitleg (Boss kan toch binnen kijken)
-  { id: 'amfiloods', name: 'Amfi loods', icon: 'flask', tone: 'sky', access: 'amfi',
+  // hold: true = tijdelijk helemaal van de website (geen lobbykaart, zijbalk, route, Boss-onderdeel of vinkjes); de data blijft bewaard.
+  //   Terugzetten = hold weghalen. Amfi loods on hold sinds 28/12/2026.
+  { id: 'amfiloods', name: 'Amfi loods', icon: 'flask', tone: 'sky', access: 'amfi', hold: true,
     onderhoud: 'Wij proberen eerst de loods goed te upgraden, zodat hij al 2 volledige werknemers heeft voordat we mensen laten verwerken.',
     tagline: 'Bestellen via een ticket',
     desc: 'Ruil je amfetamine voor mythische: je brengt coke bladeren mee en koopt alle ingrediënten zelf in. Via een ticket en de wachtrij; na je ruil even wachten voor je volgende ticket.',
@@ -68,7 +70,8 @@ App.MODULES = [
     desc: 'Meld van wanneer tot wanneer je er niet bent, met een reden — zo weet de familia op wie ze kan rekenen.',
     routes: [{ path: 'afwezig', label: 'Overzicht', icon: 'userx' }] },
   // demo: true = enkel zichtbaar in de demo-modus (?demo), tot de tabellen in de echte database bestaan
-  { id: 'refund', name: 'Wapen refund', icon: 'crosshair', tone: 'danger', demo: true,
+  // Wapen refund: live sinds 28/12/2026 (supabase/update-v2-wapen-refund.sql)
+  { id: 'refund', name: 'Wapen refund', icon: 'crosshair', tone: 'danger',
     tagline: 'Wapen kwijt? Open een ticket',
     desc: 'Vraag een refund aan met een clip als bewijs. Enkel jij en de refund-medewerkers zien je ticket.',
     routes: [{ path: 'refund', label: 'Tickets', icon: 'message' }] },
@@ -77,7 +80,7 @@ App.MODULES = [
     tagline: 'Dagelijkse missies',
     desc: 'Elke dag de base coke- en terrorbite-missie afvinken.',
     routes: [{ path: 'opslag', label: 'Missies', icon: 'box' }] }
-].filter(m => !m.demo || App.CONFIG.mode === 'demo');
+].filter(m => (!m.demo || App.CONFIG.mode === 'demo') && !m.hold);
 // de afdelingen die iemand te zien krijgt (verborgen afdelingen enkel met toegang)
 App.visibleModules = me => App.MODULES.filter(m => !m.hidden || (me && App.hasAccess(me, m.access)));
 
@@ -117,13 +120,14 @@ App.AGENDA = {
 // 'boss' = Boss menu (geeft ook opslag).
 // De eigenaar (user.owner, Bob) heeft altijd alles.
 App.ACCESS = [
-  { key: 'amfi_staff', label: 'Amfi loods',   icon: 'flask',  tone: 'sky', hint: 'medewerker' },
-  { key: 'amfi',       label: 'Amfi loods',   icon: 'flask',  tone: 'sky' },
+  { key: 'amfi_staff', label: 'Amfi loods',   icon: 'flask',  tone: 'sky', hint: 'medewerker', mod: 'amfiloods' },
+  { key: 'amfi',       label: 'Amfi loods',   icon: 'flask',  tone: 'sky', mod: 'amfiloods' },
   { key: 'wiet',       label: 'Wiet loods',   icon: 'leaf',   tone: 'lime' },
   { key: 'opslag',     label: 'Opslag loods', icon: 'box',    tone: 'warn' },
-  { key: 'refund',     label: 'Wapen refund', icon: 'crosshair', tone: 'danger', hint: 'medewerker', demo: true },
+  { key: 'refund',     label: 'Wapen refund', icon: 'crosshair', tone: 'danger', hint: 'medewerker', mod: 'refund' },
   { key: 'boss',       label: 'Boss menu',    icon: 'shield', tone: 'violet' }
-].filter(a => !a.demo || App.CONFIG.mode === 'demo');
+// mod = hoort bij een afdeling: staat die afdeling on hold (of enkel in de demo), dan verdwijnt het vinkje ook
+].filter(a => (!a.demo || App.CONFIG.mode === 'demo') && (!a.mod || App.MODULES.some(m => m.id === a.mod)));
 App.ACCESS_DEFAULT = { wiet: true, opslag: false, amfi: false, boss: false };   // voor nieuwe profielen
 
 // Rangen van Varrios Los Aztecas (volgorde = hoog → laag). lead = leiding (goud gevuld weergegeven), gold = enkel goud weergegeven.

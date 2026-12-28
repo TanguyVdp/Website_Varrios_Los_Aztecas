@@ -81,7 +81,8 @@
         <span class="me-ic">${I('leaf', 13)}</span>
         <span><b class="mono">${U.num(mine.tegoed)}</b> zakjes tegoed<span class="me-dim"> · <b class="mono">${U.num(mine.momTegoed)}</b> klaar om op te halen</span></span>
       </a>`] : [];
-    const own = state.tickets.find(t => t.user_id === me.id && AM.OPEN(t.status));
+    const amfiOn = !!App.moduleById('amfiloods');   // on hold → geen amfi-chips
+    const own = amfiOn && state.tickets.find(t => t.user_id === me.id && AM.OPEN(t.status));
     if (own) {
       const n = AM.unread(own, me.id), pos = AM.position(state.tickets, own);
       chips.push(`
@@ -109,7 +110,7 @@
         <span>Refund<span class="me-dim"> · ${n === 1 ? 'nieuw bericht' : n + ' nieuwe berichten'} in tickets die jij behandelt</span></span>
       </a>`);
     }
-    if (me.amfi_staff) {
+    if (amfiOn && me.amfi_staff) {
       const handled = state.tickets.filter(t => AM.OPEN(t.status) && t.medewerker_id === me.id);
       const n = handled.reduce((s, t) => s + AM.unread(t, me.id), 0);
       if (n) chips.push(`

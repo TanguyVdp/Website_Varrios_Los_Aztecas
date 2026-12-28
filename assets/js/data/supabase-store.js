@@ -60,7 +60,7 @@
     sort_order: u.sort_order == null ? 999 : u.sort_order, avatar_url: u.avatar_url, discord_id: u.discord_id, created_at: u.created_at,
     rank: u.rank || null, amfi_staff: !!u.amfi_staff, owner: !!u.is_owner,
     huurder: !!u.huurder, huur_tot: u.huur_tot || null,   // huurt enkel de Wiet loods (update-v2-wiet-huur.sql)
-    access: { wiet: u.access_wiet !== false, opslag: !!u.access_opslag, amfi: !!u.access_amfi, boss: !!u.perm_boss }
+    access: { wiet: u.access_wiet !== false, opslag: !!u.access_opslag, amfi: !!u.access_amfi, refund: !!u.access_refund, boss: !!u.perm_boss }
   });
 
   // ruwe tabellen; state wordt daaruit opgebouwd
@@ -84,14 +84,18 @@
     tickets:   () => all('amfi_tickets', 'created_at'),
     messages:  () => all('amfi_messages', 'ts'),
     // bestaat pas na supabase/update-v2-amfi-ruil.sql — tot dan leeg i.p.v. een fout
-    inkoop:    () => all('amfi_inkoop', 'ts').catch(e => { console.warn(e); return []; })
+    inkoop:    () => all('amfi_inkoop', 'ts').catch(e => { console.warn(e); return []; }),
+    // wapen refund (supabase/update-v2-wapen-refund.sql) — je krijgt enkel je eigen tickets terug, medewerkers alles (RLS)
+    refunds:   () => all('refund_tickets', 'created_at').catch(e => { console.warn(e); return []; }),
+    refundMsgs: () => all('refund_messages', 'ts').catch(e => { console.warn(e); return []; })
   };
   // Realtime-tabel → loader
   const TABLES = {
     loods_log: ['log', 'users'], customers: ['customers'], customer_log: ['customerLog', 'customers'], loods_baseline: ['baseline'],
     portal_settings: ['settings'], absences: ['absences'], notices: ['notices'], events: ['events', 'rsvps'], event_rsvps: ['rsvps'],
     missions: ['missions'],
-    amfi_tickets: ['tickets'], amfi_messages: ['messages'], amfi_inkoop: ['inkoop']
+    amfi_tickets: ['tickets'], amfi_messages: ['messages'], amfi_inkoop: ['inkoop'],
+    refund_tickets: ['refunds'], refund_messages: ['refundMsgs']
   };
 
   let state = null;
@@ -103,6 +107,11 @@
     (raw.messages || []).forEach(m => {
       if (!msgs.has(m.ticket_id)) msgs.set(m.ticket_id, []);
       msgs.get(m.ticket_id).push({ id: m.id, from: m.sender, user_id: m.user_id, user_name: m.user_name, text: m.text, ts: m.ts });
+    });
+    const rmsgs = new Map();
+    (raw.refundMsgs || []).forEach(m => {
+      if (!rmsgs.has(m.ticket_id)) rmsgs.set(m.ticket_id, []);
+      rmsgs.get(m.ticket_id).push({ id: m.id, from: m.sender, user_id: m.user_id, user_name: m.user_name, text: m.text, ts: m.ts });
     });
     state = {
       users: raw.users || [],
@@ -117,6 +126,7 @@
       missions: raw.missions || [],
       tickets: (raw.tickets || []).map(t => ({ ...t, read: t.read || {}, messages: msgs.get(t.id) || [] })),
       amfiInkoop: (raw.inkoop || []).map(i => ({ ...i, prijs: Number(i.prijs), totaal: Number(i.totaal) })),
+      refunds: (raw.refunds || []).map(t => ({ ...t, read: t.read || {}, messages: rmsgs.get(t.id) || [] })),
       settings: {
         // geen echte codes: enkel een versie, zodat een gewijzigde code iedereen terug op slot zet
         opslag_code: 'v' + (ps.opslag_v || 1),
@@ -394,6 +404,36 @@
       notify();
       try { await rpc('fn_amfi_mark_read', { p_ticket_id: ticketId, p_user_id: userId }); } catch (e) { console.error(e); }
     },
+    // ---- wapen refund (de database controleert wie wat mag en schrijft de bot-berichten zelf) ----
+    async createRefundTicket(userId, { clip, items, reden, wanneer }) {
+      const RF = App.REFUND;
+      const f = { clip: String(clip || '').trim(), items: String(items || '').trim(), reden: String(reden || '').trim(), wanneer: String(wanneer || '').trim() };
+      if (Object.values(f).some(v => !v)) throw E('REFUND_VELD_LEEG');
+      if (!RF.isUrl(f.clip)) throw E('REFUND_CLIP');
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(f.wanneer) || new Date(f.wanneer).getTime() > Date.now() + 60000) throw E('REFUND_WANNEER');
+      const id = await rpc('fn_refund_create', { p_user_id: userId, p_clip: f.clip, p_items: f.items, p_reden: f.reden, p_wanneer: f.wanneer });
+      await after(['refunds', 'refundMsgs']);
+      return state.refunds.find(t => t.id === id) || { id, nr: 0 };
+    },
+    async refundMessage(ticketId, actor, text) {
+      await rpc('fn_refund_message', { p_ticket_id: ticketId, p_user_id: actor.userId, p_text: String(text || '') });
+      await after(['refunds', 'refundMsgs']);
+    },
+    async claimRefund(ticketId, actor) {
+      await rpc('fn_refund_claim', { p_ticket_id: ticketId, p_user_id: actor.userId });
+      await after(['refunds', 'refundMsgs']);
+    },
+    async setRefundStatus(ticketId, status, actor) {
+      await rpc('fn_refund_set_status', { p_ticket_id: ticketId, p_status: status, p_user_id: actor.userId });
+      await after(['refunds', 'refundMsgs']);
+    },
+    async markRefundRead(ticketId, userId) {
+      const t = state.refunds.find(x => x.id === ticketId);
+      if (!t) return;
+      t.read = { ...(t.read || {}), [userId]: new Date().toISOString() };
+      notify();
+      try { await rpc('fn_refund_mark_read', { p_ticket_id: ticketId, p_user_id: userId }); } catch (e) { console.error(e); }
+    },
     async bossSetAmfiStaff(userId, on) {
       await rpc('fn_boss_set_access', { p_user_id: userId, p_key: 'amfi_staff', p_on: !!on, p_boss_pin_hash: needBoss() });
       await after(['users']);
@@ -458,6 +498,7 @@
       const a = access || {};
       const id = await rpc('fn_boss_create_profile', { p_name: String(name || '').trim(), p_rank: rank || null, p_access_wiet: !!a.wiet,
         p_access_opslag: !!a.opslag, p_access_amfi: !!a.amfi, p_amfi_staff: !!amfi_staff, p_boss_pin_hash: needBoss() });
+      if (a.refund) await rpc('fn_boss_set_access', { p_user_id: id, p_key: 'refund', p_on: true, p_boss_pin_hash: needBoss() });
       await after(['users']);
       return userById(id);
     },
