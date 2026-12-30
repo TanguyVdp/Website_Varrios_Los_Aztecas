@@ -1414,3 +1414,12 @@ button.chk:hover { border-color: var(--accent, var(--sky)); }
 @media (max-width: 720px) { .shop-card .prod-row { grid-template-columns: minmax(0, 1fr) 64px 48px 54px 50px 30px; } }
 .q-list:empty { display: none; }
 .q-kg span { flex: 1; }
+
+/* refund-ticket (desktop): de chat loopt even ver door als de zijbalk (tot onder "Ticket verwijderen");
+   het typvak mag groter worden en neemt die ruimte van de berichten (contain: size → de zijbalk bepaalt de hoogte) */
+@media (min-width: 1024px) {
+  .rf-page.tk-layout { align-items: stretch; }
+  .rf-page .chat-card { min-height: 0; }
+  .rf-page .chat { flex: 1 1 auto; contain: size; max-height: none; min-height: 260px; }
+  .rf-page .chat-form textarea { max-height: 320px; }
+}

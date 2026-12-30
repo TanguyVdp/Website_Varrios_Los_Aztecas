@@ -221,7 +221,7 @@
         });
         form.addEventListener('submit', e => { e.preventDefault(); send(); });
         ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
-        ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; });
+        ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(innerWidth >= 1024 ? 320 : 140, ta.scrollHeight) + 'px'; });
       }
       const del = root.querySelector('[data-delete]');
       if (del) del.addEventListener('click', () => {
