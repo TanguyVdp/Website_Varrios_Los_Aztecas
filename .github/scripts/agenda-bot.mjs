@@ -731,14 +731,54 @@ async function refundWeg(post, wat) {
   console.log(`Refund: ${wat} uit Discord gehaald.`);
 }
 
+// privébericht (DM) naar het lid als zijn ticket goedgekeurd / afgekeurd is (tabel refund_dm, gevuld door fn_refund_set_status)
+const REFUND_DM_MAX = 5;   // pogingen (bv. DM's van de server staan uit bij het lid)
+function refundDmMessage(d) {
+  const nr = String(d.nr).padStart(3, '0'), ok = d.status === 'goedgekeurd';
+  const contact = d.door_discord ? `Vragen? Stuur <@${d.door_discord}> gerust een bericht.` : 'Vragen? Stuur de medewerker gerust een bericht.';
+  return {
+    allowed_mentions: { parse: [] },
+    embeds: [{
+      title: ok ? `✅ Je wapen refund-ticket #${nr} is goedgekeurd` : `⛔ Je wapen refund-ticket #${nr} is afgekeurd`,
+      description: (ok ? `Je krijgt terug: **${kort(d.tekst, 900)}**` : `Je ticket is afgekeurd hierdoor: **${kort(d.tekst, 900)}**`) +
+        (d.items ? `\n\n**Je aanvraag:** ${kort(d.items, 300)}` : '') +
+        `\n\nBehandeld door **${kort(d.door || 'een medewerker', 80)}**. ${contact}`,
+      color: ok ? 0x9be15d : 0xf0645f,
+      footer: { text: 'Varrios Los Aztecas · Wapen refund' }
+    }]
+  };
+}
+async function refundDms() {
+  let rijen;
+  try { rijen = await sb(`refund_dm?select=*&sent_at=is.null&pogingen=lt.${REFUND_DM_MAX}&order=id.asc`); }
+  catch (e) { return; }   // supabase/update-v2-refund-dm.sql nog niet uitgevoerd
+  for (const d of rijen) {
+    if (!d.discord_id) {
+      await sbUpdate('refund_dm', `id=eq.${d.id}`, { pogingen: REFUND_DM_MAX, fout: 'geen Discord gekoppeld' });
+      console.log(`Refund-DM #${d.nr}: ${d.user_name} heeft geen Discord gekoppeld — overgeslagen.`);
+      continue;
+    }
+    try {
+      const kanaal = await discord('/users/@me/channels', 'POST', { recipient_id: d.discord_id });
+      await discord(`/channels/${kanaal.id}/messages`, 'POST', refundDmMessage(d));
+      await sbUpdate('refund_dm', `id=eq.${d.id}`, { sent_at: new Date().toISOString(), fout: null });
+      console.log(`Refund-DM #${d.nr} (${d.status}) gestuurd naar ${d.user_name}.`);
+    } catch (e) {
+      await sbUpdate('refund_dm', `id=eq.${d.id}`, { pogingen: d.pogingen + 1, fout: kort(e.message, 300) });
+      console.log(`Refund-DM #${d.nr} naar ${d.user_name} mislukt: ${e.message}`);
+    }
+  }
+}
+
 async function refund() {
+  await refundDms();
   if (!DISCORD_REFUND_CHANNEL_ID) { console.log('Geen refund-kanaal ingesteld — overgeslagen.'); return; }
   let posts;
   try { posts = await sb('refund_discord?select=*'); }
   catch (e) { console.log('Refund-meldingen overgeslagen: voer eerst supabase/update-v2-discord-refund.sql uit in Supabase.'); return; }
   const tickets = await sb('refund_tickets?select=*&order=created_at.asc');
-  // refund-medewerkers (vinkje in de Ledenlijst) met een gekoppelde Discord
-  const staff = (await sb('users?select=id,discord_id,access_refund,huurder&access_refund=eq.true')).filter(u => u.discord_id && !u.huurder);
+  // refund-medewerkers (vinkje in de Ledenlijst) + de eigenaar (bij hem kan het vinkje niet aan), met een gekoppelde Discord
+  const staff = (await sb('users?select=id,discord_id,huurder&or=(access_refund.eq.true,is_owner.eq.true)')).filter(u => u.discord_id && !u.huurder);
   const byTicket = new Map(posts.map(p => [p.ticket_id, p]));
   const ticketById = new Map(tickets.map(t => [t.id, t]));
   for (const p of posts) {   // ticket verwijderd → bericht weg

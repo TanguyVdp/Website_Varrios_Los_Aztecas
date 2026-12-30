@@ -423,8 +423,22 @@
       await rpc('fn_refund_claim', { p_ticket_id: ticketId, p_user_id: actor.userId });
       await after(['refunds', 'refundMsgs']);
     },
-    async setRefundStatus(ticketId, status, actor) {
-      await rpc('fn_refund_set_status', { p_ticket_id: ticketId, p_status: status, p_user_id: actor.userId });
+    // goedgekeurd / afgekeurd: tekst = wat hij terugkrijgt / de reden → de bot stuurt het als DM (supabase/update-v2-refund-dm.sql)
+    async setRefundStatus(ticketId, status, actor, tekst) {
+      const args = { p_ticket_id: ticketId, p_status: status, p_user_id: actor.userId };
+      if (tekst) {
+        try { await rpc('fn_refund_set_status', { ...args, p_tekst: String(tekst).slice(0, 500) }); }
+        catch (e) {
+          if (!/nog niet bijgewerkt/.test(String(e && e.message))) throw e;
+          console.warn('Geen DM verstuurd: voer supabase/update-v2-refund-dm.sql uit.');
+          await rpc('fn_refund_set_status', args);
+        }
+      } else await rpc('fn_refund_set_status', args);
+      await after(['refunds', 'refundMsgs']);
+    },
+    // Boss / eigenaar: ticket (met chat) definitief weg — de bot haalt het ook uit Discord
+    async deleteRefund(ticketId) {
+      await rpc('fn_refund_delete', { p_ticket_id: ticketId });
       await after(['refunds', 'refundMsgs']);
     },
     async markRefundRead(ticketId, userId) {

@@ -732,7 +732,8 @@
       commit();
     },
     // status: 'goedgekeurd' | 'afgekeurd' | 'wachtrij' door een medewerker — 'geannuleerd' ook door de eigenaar zolang het in de wachtrij staat
-    async setRefundStatus(ticketId, status, actor) {
+    // (alles behalve 'wachtrij' verwijdert het ticket meteen, zoals fn_refund_set_status)
+    async setRefundStatus(ticketId, status, actor, tekst) {
       await latency();
       const t = state.refunds.find(x => x.id === ticketId);
       if (!t) throw E('TICKET_NIET_GEVONDEN');
@@ -741,12 +742,22 @@
       const owner = u.id === t.user_id, staff = RF.isStaff(u);
       if (!(staff || (owner && status === 'geannuleerd' && t.status === 'wachtrij'))) throw E('GEEN_REFUND_MEDEWERKER');
       if (!RF.OPEN(t.status)) throw E('TICKET_GESLOTEN');
+      // goedgekeurd / afgekeurd: tekst verplicht (wat hij terugkrijgt / de reden) → echte versie: refund_dm → DM van de bot
+      if ((status === 'goedgekeurd' || status === 'afgekeurd') && !String(tekst || '').trim()) throw E('REFUND_TEKST_LEEG');
+      // behandeld (goedgekeurd / afgekeurd / geannuleerd) → ticket meteen helemaal weg
+      if (status !== 'wachtrij') { state.refunds.splice(state.refunds.indexOf(t), 1); commit(); return; }
       const now = iso(Date.now());
-      if (status === 'wachtrij') Object.assign(t, { medewerker_id: null, medewerker_naam: null });
-      t.status = status; t.updated_at = now;
-      const txt = { goedgekeurd: `Refund goedgekeurd door ${actor.name}.`, afgekeurd: `Refund afgekeurd door ${actor.name}.`,
-        geannuleerd: `Ticket geannuleerd door ${actor.name}.`, wachtrij: 'Je ticket staat terug in de wachtrij — een andere medewerker neemt het over.' }[status];
-      t.messages.push(rmsg('bot', null, txt, now));
+      Object.assign(t, { status, medewerker_id: null, medewerker_naam: null, updated_at: now });
+      t.messages.push(rmsg('bot', null, 'Je ticket staat terug in de wachtrij — een andere medewerker neemt het over.', now));
+      commit();
+    },
+    // Boss / eigenaar: ticket (met chat) definitief weg (later: fn_refund_delete)
+    async deleteRefund(ticketId) {
+      await latency();
+      if (!App.can('boss')) throw E('GEEN_BOSS');
+      const i = state.refunds.findIndex(x => x.id === ticketId);
+      if (i < 0) throw E('TICKET_NIET_GEVONDEN');
+      state.refunds.splice(i, 1);
       commit();
     },
     async markRefundRead(ticketId, userId) {

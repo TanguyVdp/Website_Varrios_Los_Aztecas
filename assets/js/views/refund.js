@@ -47,7 +47,6 @@
     // aantallen in de wachtrij enkel voor medewerkers — een gewoon lid ziet niets van de tickets van anderen
     const queue = staff ? all.filter(t => t.status === 'wachtrij').sort(byQueue) : [];
     const busy = staff ? all.filter(t => t.status === 'bezig').sort(byQueue) : [];
-    const done = staff ? all.filter(t => !RF.OPEN(t.status)).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at)).slice(0, 15) : [];
     const openMine = mine.filter(t => RF.OPEN(t.status));
     return `
       <section class="abs-hero rf-hero">
@@ -76,10 +75,7 @@
           ${C.cardHead('In behandeling', 'message')}
           <div class="tk-list">${busy.map(t => ticketRow(t, ctx, true)).join('') || C.empty('Geen tickets in behandeling.', 'inbox')}</div>
         </section>
-        <section class="card">
-          ${C.cardHead('Recent afgehandeld', 'check')}
-          <div class="tk-list">${done.map(t => ticketRow(t, ctx, true)).join('') || C.empty('Nog niets afgehandeld.', 'inbox')}</div>
-        </section>`}`;
+      `}`;
   }
 
   // ---------- nieuw ticket (zelfde vragen als het Discord-formulier) ----------
@@ -172,6 +168,7 @@
             <div class="rf-reden"><span class="eyebrow">Uitleg van de situatie</span><p>${U.esc(t.reden).replace(/\n/g, '<br>')}</p></div>
           </section>
           ${actions ? `<section class="card tk-actions">${actions}</section>` : ''}
+          ${App.can('boss') ? `<section class="card tk-actions"><button class="btn ghost block danger-text" data-delete>${I('trash', 14)} Ticket verwijderen</button></section>` : ''}
         </aside>
       </div>`;
   }
@@ -185,7 +182,7 @@
       if (ctx.params[0]) {
         const t = findTicket(ctx);
         // bestaat niet of niet van jou → zelfde melding, zodat je niet kan raden welke tickets er zijn
-        return t && RF.canSee(t, ctx.me) ? ticketView(ctx, t) : back('Ticket niet gevonden of je hebt er geen toegang toe.');
+        return t && RF.canSee(t, ctx.me) ? ticketView(ctx, t) : back('Ticket niet gevonden. Een behandeld ticket wordt meteen verwijderd.');
       }
       return listView(ctx);
     },
@@ -221,17 +218,51 @@
         ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
         ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; });
       }
+      const del = root.querySelector('[data-delete]');
+      if (del) del.addEventListener('click', () => {
+        C.modal.open(`<h3>Ticket ${nr(t)} verwijderen?</h3><p class="muted">Het ticket en de chat verdwijnen definitief, ook uit het Discord-kanaal. Dit kan je niet ongedaan maken.</p>
+          <div class="row-2"><button class="btn ghost" data-modal-close>Terug</button><button class="btn ghost danger-text" id="del-ok">${I('trash', 14)} Verwijderen</button></div>`,
+        modal => modal.querySelector('#del-ok').addEventListener('click', () => {
+          C.modal.close();
+          C.busy(del, async () => {
+            try { await App.store.deleteRefund(t.id); C.toast(`Ticket ${nr(t)} verwijderd`); App.go('refund'); }
+            catch (ex) { C.toast(U.friendlyError(ex), 'error'); }
+          });
+        }));
+      });
       root.querySelectorAll('[data-status]').forEach(b => b.addEventListener('click', () => {
         const st = b.dataset.status;
-        const go = () => C.busy(b, async () => {
-          try { await App.store.setRefundStatus(t.id, st, actor(ctx)); C.toast({ goedgekeurd: 'Refund goedgekeurd', afgekeurd: 'Refund afgekeurd', wachtrij: 'Ticket terug in de wachtrij', geannuleerd: 'Ticket geannuleerd' }[st]); }
+        const go = tekst => C.busy(b, async () => {
+          try {
+            await App.store.setRefundStatus(t.id, st, actor(ctx), tekst);
+            C.toast({ goedgekeurd: `Refund ${nr(t)} goedgekeurd en verwijderd`, afgekeurd: `Refund ${nr(t)} afgekeurd en verwijderd`, wachtrij: 'Ticket terug in de wachtrij', geannuleerd: `Ticket ${nr(t)} geannuleerd en verwijderd` }[st]);
+            if (st !== 'wachtrij') App.go('refund');
+          }
           catch (ex) { C.toast(U.friendlyError(ex), 'error'); }
         });
-        const confirm = { geannuleerd: ['annuleren', 'Het ticket wordt gesloten en verdwijnt uit de wachtrij.', 'Annuleren'],
-          afgekeurd: ['afkeuren', 'Het ticket wordt gesloten. Laat in de chat eerst weten waarom.', 'Afkeuren'] }[st];
+        const weg = 'Het ticket en de chat worden daarna meteen verwijderd, ook uit Discord.';
+        // goedkeuren / afkeuren: invullen wat hij terugkrijgt of waarom → de bot stuurt dat als privébericht in Discord
+        const vraag = { goedgekeurd: ['goedkeuren', 'Wat krijgt hij terug?', `bv. ${U.esc(t.items)}`, 'Goedkeuren', 'check',
+            `Geef het in-game terug. <b class="tcap">${U.esc(t.user_name)}</b> krijgt dit als privébericht van de bot in Discord.`],
+          afgekeurd: ['afkeuren', 'Waarom wordt het afgekeurd?', 'bv. niet te zien op de clip', 'Afkeuren', 'x',
+            `<b class="tcap">${U.esc(t.user_name)}</b> krijgt in Discord een privébericht: "Je ticket is afgekeurd hierdoor: …"`] }[st];
+        if (vraag) {
+          C.modal.open(`<h3>Ticket ${nr(t)} ${vraag[0]}?</h3><p class="muted">${vraag[5]} ${weg}</p>
+            <label class="field"><span>${vraag[1]}</span>
+              <textarea class="input" id="rf-dm" rows="3" maxlength="500" placeholder="${vraag[2]}"></textarea></label>
+            <div class="row-2"><button class="btn ghost" data-modal-close>Terug</button><button class="btn ${st === 'goedgekeurd' ? 'primary' : 'ghost danger-text'}" id="cx-ok" disabled>${I(vraag[4], 14)} ${vraag[3]}</button></div>`,
+          modal => {
+            const ta = modal.querySelector('#rf-dm'), ok = modal.querySelector('#cx-ok');
+            ta.addEventListener('input', () => { ok.disabled = !ta.value.trim(); });
+            ta.focus();
+            ok.addEventListener('click', () => { const tekst = ta.value.trim(); if (!tekst) return; C.modal.close(); go(tekst); });
+          });
+          return;
+        }
+        const confirm = { geannuleerd: ['annuleren', `Het ticket verdwijnt uit de wachtrij. ${weg}`, 'Annuleren', 'x'] }[st];
         if (confirm) {
           C.modal.open(`<h3>Ticket ${nr(t)} ${confirm[0]}?</h3><p class="muted">${confirm[1]}</p>
-            <div class="row-2"><button class="btn ghost" data-modal-close>Terug</button><button class="btn ghost danger-text" id="cx-ok">${I('x', 14)} ${confirm[2]}</button></div>`,
+            <div class="row-2"><button class="btn ghost" data-modal-close>Terug</button><button class="btn ${st === 'goedgekeurd' ? 'primary' : 'ghost danger-text'}" id="cx-ok">${I(confirm[3], 14)} ${confirm[2]}</button></div>`,
           modal => modal.querySelector('#cx-ok').addEventListener('click', () => { C.modal.close(); go(); }));
         } else go();
       }));

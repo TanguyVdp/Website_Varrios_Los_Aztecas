@@ -253,5 +253,6 @@ App.ERR = {
   REFUND_VELD_LEEG: 'Vul alle velden in.',
   REFUND_CLIP: 'Plak een link naar je clip (bv. Medal, YouTube of Streamable).',
   REFUND_WANNEER: 'Kies wanneer het gebeurde (niet in de toekomst).',
-  GEEN_REFUND_MEDEWERKER: 'Enkel refund-medewerkers kunnen dit.'
+  GEEN_REFUND_MEDEWERKER: 'Enkel refund-medewerkers kunnen dit.',
+  REFUND_TEKST_LEEG: 'Vul in wat hij terugkrijgt of waarom het afgekeurd is.'
 };
