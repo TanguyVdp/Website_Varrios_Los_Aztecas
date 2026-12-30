@@ -732,7 +732,7 @@
       commit();
     },
     // status: 'goedgekeurd' | 'afgekeurd' | 'wachtrij' door een medewerker — 'geannuleerd' ook door de eigenaar zolang het in de wachtrij staat
-    // (alles behalve 'wachtrij' verwijdert het ticket meteen, zoals fn_refund_set_status)
+    // (het ticket blijft bewaard; verwijderen enkel met de hand via deleteRefund)
     async setRefundStatus(ticketId, status, actor, tekst) {
       await latency();
       const t = state.refunds.find(x => x.id === ticketId);
@@ -744,11 +744,13 @@
       if (!RF.OPEN(t.status)) throw E('TICKET_GESLOTEN');
       // goedgekeurd / afgekeurd: tekst verplicht (wat hij terugkrijgt / de reden) → echte versie: refund_dm → DM van de bot
       if ((status === 'goedgekeurd' || status === 'afgekeurd') && !String(tekst || '').trim()) throw E('REFUND_TEKST_LEEG');
-      // behandeld (goedgekeurd / afgekeurd / geannuleerd) → ticket meteen helemaal weg
-      if (status !== 'wachtrij') { state.refunds.splice(state.refunds.indexOf(t), 1); commit(); return; }
-      const now = iso(Date.now());
-      Object.assign(t, { status, medewerker_id: null, medewerker_naam: null, updated_at: now });
-      t.messages.push(rmsg('bot', null, 'Je ticket staat terug in de wachtrij — een andere medewerker neemt het over.', now));
+      const now = iso(Date.now()), tk = String(tekst || '').trim().slice(0, 500);
+      if (status === 'wachtrij') Object.assign(t, { medewerker_id: null, medewerker_naam: null });
+      if (status === 'goedgekeurd' || status === 'afgekeurd') t.afhandeling = tk;
+      t.status = status; t.updated_at = now;
+      const txt = { goedgekeurd: `Refund goedgekeurd door ${actor.name}. Je krijgt terug: ${tk}`, afgekeurd: `Refund afgekeurd door ${actor.name}. Reden: ${tk}`,
+        geannuleerd: `Ticket geannuleerd door ${actor.name}.`, wachtrij: 'Je ticket staat terug in de wachtrij — een andere medewerker neemt het over.' }[status];
+      t.messages.push(rmsg('bot', null, txt, now));
       commit();
     },
     // Boss / eigenaar: ticket (met chat) definitief weg (later: fn_refund_delete)

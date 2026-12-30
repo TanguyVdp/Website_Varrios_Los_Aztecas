@@ -43,8 +43,9 @@ begin
   return true;
 end; $$;
 
--- wat nu al afgesloten is: meteen weg
-delete from refund_tickets where status not in ('wachtrij', 'bezig');
+-- ⚠️ VERVANGEN door supabase/update-v2-refund-bewaren.sql (30/12/2026: afgehandelde tickets blijven bewaard).
+-- Voer dit bestand niet meer uit; doe je het toch, voer daarna update-v2-refund-dm.sql en update-v2-refund-bewaren.sql opnieuw uit.
+-- (vroeger stond hier: delete from refund_tickets where status not in ('wachtrij', 'bezig');)
 
 revoke execute on function fn_refund_delete(uuid) from public, anon;
 grant execute on function fn_refund_delete(uuid) to authenticated, service_role;

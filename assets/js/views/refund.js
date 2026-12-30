@@ -47,6 +47,7 @@
     // aantallen in de wachtrij enkel voor medewerkers — een gewoon lid ziet niets van de tickets van anderen
     const queue = staff ? all.filter(t => t.status === 'wachtrij').sort(byQueue) : [];
     const busy = staff ? all.filter(t => t.status === 'bezig').sort(byQueue) : [];
+    const done = staff ? all.filter(t => !RF.OPEN(t.status)).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at)) : [];
     const openMine = mine.filter(t => RF.OPEN(t.status));
     return `
       <section class="abs-hero rf-hero">
@@ -75,7 +76,10 @@
           ${C.cardHead('In behandeling', 'message')}
           <div class="tk-list">${busy.map(t => ticketRow(t, ctx, true)).join('') || C.empty('Geen tickets in behandeling.', 'inbox')}</div>
         </section>
-      `}`;
+        <section class="card">
+          ${C.cardHead('Afgehandeld', 'check', done.length ? `<span class="muted small">${done.length} · verwijderen kan in het ticket</span>` : '')}
+          <div class="tk-list">${done.map(t => ticketRow(t, ctx, true)).join('') || C.empty('Nog niets afgehandeld.', 'inbox')}</div>
+        </section>`}`;
   }
 
   // ---------- nieuw ticket (zelfde vragen als het Discord-formulier) ----------
@@ -163,6 +167,7 @@
               <li><span>Wanneer</span><b>${RF.wanneer(t.wanneer)}</b></li>
               <li><span>Status</span><b>${t.status === 'wachtrij' ? `plaats ${pos} in de wachtrij` : RF.STATUS[t.status].label}</b></li>
               <li><span>Medewerker</span><b class="tcap">${t.medewerker_naam ? U.esc(t.medewerker_naam) : '—'}</b></li>
+              ${t.afhandeling ? `<li><span>${t.status === 'afgekeurd' ? 'Reden' : 'Teruggegeven'}</span><b>${U.esc(t.afhandeling)}</b></li>` : ''}
               <li><span>Aangemaakt</span><b>${U.ts(t.created_at)}</b></li>
             </ul>
             <div class="rf-reden"><span class="eyebrow">Uitleg van de situatie</span><p>${U.esc(t.reden).replace(/\n/g, '<br>')}</p></div>
@@ -182,7 +187,7 @@
       if (ctx.params[0]) {
         const t = findTicket(ctx);
         // bestaat niet of niet van jou → zelfde melding, zodat je niet kan raden welke tickets er zijn
-        return t && RF.canSee(t, ctx.me) ? ticketView(ctx, t) : back('Ticket niet gevonden. Een behandeld ticket wordt meteen verwijderd.');
+        return t && RF.canSee(t, ctx.me) ? ticketView(ctx, t) : back('Ticket niet gevonden of je hebt er geen toegang toe.');
       }
       return listView(ctx);
     },
@@ -235,12 +240,11 @@
         const go = tekst => C.busy(b, async () => {
           try {
             await App.store.setRefundStatus(t.id, st, actor(ctx), tekst);
-            C.toast({ goedgekeurd: `Refund ${nr(t)} goedgekeurd en verwijderd`, afgekeurd: `Refund ${nr(t)} afgekeurd en verwijderd`, wachtrij: 'Ticket terug in de wachtrij', geannuleerd: `Ticket ${nr(t)} geannuleerd en verwijderd` }[st]);
-            if (st !== 'wachtrij') App.go('refund');
+            C.toast({ goedgekeurd: `Refund ${nr(t)} goedgekeurd`, afgekeurd: `Refund ${nr(t)} afgekeurd`, wachtrij: 'Ticket terug in de wachtrij', geannuleerd: `Ticket ${nr(t)} geannuleerd` }[st]);
           }
           catch (ex) { C.toast(U.friendlyError(ex), 'error'); }
         });
-        const weg = 'Het ticket en de chat worden daarna meteen verwijderd, ook uit Discord.';
+        const weg = 'Het ticket blijft bewaard onder "Afgehandeld".';
         // goedkeuren / afkeuren: invullen wat hij terugkrijgt of waarom → de bot stuurt dat als privébericht in Discord
         const vraag = { goedgekeurd: ['goedkeuren', 'Wat krijgt hij terug?', `bv. ${U.esc(t.items)}`, 'Goedkeuren', 'check',
             `Geef het in-game terug. <b class="tcap">${U.esc(t.user_name)}</b> krijgt dit als privébericht van de bot in Discord.`],
