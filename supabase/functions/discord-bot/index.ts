@@ -1131,7 +1131,7 @@ async function afwRollen(absences, users) {
 // (met een tag van wie het ticket opende). Oudere tickets en tickets waar de vragen al (met de hand) in staan: niets.
 const SOLLI_FILE = '.github/assets/sollicitatie.md';
 const SOLLI_STATE = '.github/state/sollicitaties.json';
-const SOLLI_KLAAR = /wat is je leeftijd/i;   // staat dit al in het kanaal, dan zijn de vragen er al
+const SOLLI_KLAAR = /wat is (je|uw) leeftijd/i;   // staat dit al in het kanaal, dan zijn de vragen er al
 const kanaalTijd = id => Number((BigInt(id) >> 22n) + 1420070400000n);
 function stukken(tekst, max = 1900) {   // Discord: max 2000 tekens per bericht → op regels splitsen
   const out = []; let cur = '';
