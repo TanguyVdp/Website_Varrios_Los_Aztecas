@@ -186,7 +186,7 @@ const msgSig = msg => JSON.stringify([msg.embeds[0].fields, msg.embeds[0].footer
 const REPO_RAW = 'https://raw.githubusercontent.com/TanguyVdp/Website_Varrios_Los_Aztecas/main/';
 async function repoBestand(pad, tekst = true) {   // pad vanaf de root van de repo, bv. '.github/assets/sollicitatie.md'
   if (DIRECT) {
-    const res = await fetch(REPO_RAW + pad);
+    const res = await fetch(REPO_RAW + pad + `?v=${Date.now()}`, { cache: 'no-store' });   // ?v= → nooit de (5 min) cache van GitHub
     if (!res.ok) throw new Error(`${pad}: ${res.status}`);
     return tekst ? res.text() : new Uint8Array(await res.arrayBuffer());
   }
